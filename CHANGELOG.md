@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 2026-12-11 — Marketing home page redesign (`/`)
+
+- Always **light** (explicit colours, `color-scheme: light`), simpler and photo-led:
+  hero with a photo collage, exams strip, why-us, "Meet Neeraj Sir", results poster,
+  courses, an 8-photo masonry gallery, a photo-backed CTA and a contact footer with
+  tap-to-call and a Google Maps link.
+- Removed "Continue as Teacher" and the install-app button; header has Courses /
+  Gallery / Results / Contact, "Student login" and "Enroll now". Teachers use a small
+  "Staff" link in the footer (`/login/teacher`).
+- New `components/marketing/MarketingHeader.tsx`: announcement strip (admissions + tap-to-call),
+  sticky bar that shrinks and gains a shadow on scroll, underline-hover section links, call
+  button, and a slide-down mobile menu (links, Student login, Enroll, Call).
+- 13 curated photos exported to `public/home/site/` and served through `next/image`.
+
 ## 2026-12-11 — Simpler, step-by-step test & homework creation
 
 - `/admin/quizzes/new` and `/admin/homework/new` are now the same **3-step wizard**:

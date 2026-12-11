@@ -1,411 +1,339 @@
+import Image from "next/image";
 import Link from "next/link";
 import {
-  GraduationCap,
-  Presentation,
-  Trophy,
-  Sparkles,
-  Users,
-  CalendarClock,
-  BookOpen,
-  ClipboardCheck,
-  BadgeCheck,
   ArrowRight,
-  Phone,
+  BookOpen,
+  CalendarClock,
+  CheckCircle2,
+  ClipboardCheck,
   MapPin,
+  Phone,
+  Quote,
+  ShieldCheck,
+  Trophy,
+  Users,
 } from "lucide-react";
-import { InstallAppButton } from "@/components/pwa/InstallApp";
+import { NCMark } from "@/components/layout/NCLogo";
+import { MarketingHeader } from "@/components/marketing/MarketingHeader";
 
 /**
- * Public coaching-center home page (the `/` landing). Authed users are bounced to
- * their dashboard by middleware, so everyone who sees this is a visitor deciding
- * whether to sign in / enroll. Student & Teacher sign-in are kept as small buttons
- * (header + closing CTA); the page itself sells the coaching center.
+ * Public marketing home page (`/`). Visitors only — signed-in users are sent to
+ * their dashboard by the proxy. Always LIGHT: it uses explicit light colours (not
+ * the theme tokens) so a visitor's dark-mode preference never changes the brochure.
  *
- * ─── Images ────────────────────────────────────────────────────────────────────
- * Drop real photos into `public/home/` and they light up automatically (each slot
- * has a gradient fallback so the page looks finished even with no images yet):
- *   public/home/hero.jpg      → hero showcase (right of the headline)
- *   public/home/classroom.jpg → gallery: a class in session
- *   public/home/banner.jpg    → gallery: center / building / banner
- *   public/home/toppers.jpg   → gallery: results / toppers
- * Recommended size ~1200×800, JPG/WebP. They are rendered as CSS backgrounds
- * (background-image) rather than <img>, both to keep the graceful gradient
- * fallback and to avoid the next/no-img-element lint (same approach as F12).
+ * Photos are curated, web-sized copies of the center's own pictures in
+ * `public/home/site/` (originals in `public/org/`). To swap one, replace the file
+ * and keep its name.
  */
 
-// Center branding — single source of truth for the landing page. Values come
-// from Neeraj Competitive Classes' own banners/photos (public/org). Adjust the
-// stat figures to the center's current numbers before going live.
 const CENTER_NAME = "Neeraj Competitive Classes";
-const CENTER_TAGLINE = "Competitive Exam Coaching";
 const CENTER_MOTTO = "No game · No fame · Only aim";
-const CENTER_RUN_BY = "Run by Neeraj Sir · Faculty of Patna";
 const CENTER_PHONE = "+91 78705 79213";
-const CENTER_ADDRESS = "Near Sanichar Bazar, Ambedkar Nagar, Bihar";
+const CENTER_TEL = "tel:+917870579213";
+const CENTER_ADDRESS = "Near Sanichar Bazar, Ambedkar Nagar, Nabinagar, Bihar";
+const MAPS_URL = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+  `${CENTER_NAME}, ${CENTER_ADDRESS}`
+)}`;
 
-const STATS = [
-  { value: "Govt-job", label: "Focused batches" },
-  { value: "Police · Army", label: "Selections & counting" },
-  { value: "Railway · SSC", label: "Exam-pattern practice" },
-  { value: "Weekly", label: "Tests + leaderboard" },
-];
+const EXAMS = ["Railway", "SSC GD", "Bank", "BSSC", "Bihar Police", "Daroga (SI)", "Defence", "UP / Jharkhand Police"];
 
 const FEATURES = [
-  {
-    icon: Sparkles,
-    title: "AI-generated tests",
-    body: "Fresh, exam-pattern papers created from our teachers' own notes — new practice every week.",
-  },
-  {
-    icon: Presentation,
-    title: "Faculty of Patna",
-    body: "Learn from Neeraj Sir and an expert team who have guided hundreds into Police, Army & SSC.",
-  },
-  {
-    icon: CalendarClock,
-    title: "Structured batches",
-    body: "Foundation, Railway Group-D & Police batches with fixed timings that fit school and college.",
-  },
-  {
-    icon: Trophy,
-    title: "Live leaderboard",
-    body: "A public ranking after every test keeps the healthy competition — and the motivation — high.",
-  },
+  { icon: Users, title: "Faculty of Patna", body: "Learn directly from Neeraj Sir and an experienced team of mentors." },
+  { icon: ClipboardCheck, title: "Weekly tests", body: "Exam-pattern mock tests with instant scores and answer review." },
+  { icon: Trophy, title: "Live leaderboard", body: "See where you stand after every test — friendly competition keeps you going." },
+  { icon: CalendarClock, title: "Fixed batch timings", body: "Morning and evening batches that fit around school, college and work." },
 ];
 
 const PROGRAMS = [
-  {
-    icon: BookOpen,
-    title: "Foundation Batch",
-    body: "Concept-first coaching for early aspirants building a strong base for Railway, SSC & Police.",
-  },
-  {
-    icon: ClipboardCheck,
-    title: "SSC GD · Railway Group-D",
-    body: "Full-length, timed mock tests for SSC GD and Railway Group-D with instant scoring and review.",
-  },
-  {
-    icon: BadgeCheck,
-    title: "Bihar Police · Daroga",
-    body: "Focused preparation and high-yield practice for Bihar Police, Daroga (SI) & Defence exams.",
-  },
+  { icon: BookOpen, title: "Foundation", body: "Concepts from the basics — the strongest start for Railway, SSC and Police exams." },
+  { icon: ClipboardCheck, title: "SSC GD · Railway Group-D", body: "Full-length timed mocks, speed practice and doubt clearing every week." },
+  { icon: ShieldCheck, title: "Bihar Police · Daroga · Defence", body: "Focused, high-yield preparation with regular tests and personal guidance." },
 ];
 
-/** A gallery tile: shows the photo if present, otherwise a branded gradient. */
-function GalleryTile({
-  src,
-  label,
-  className = "",
-}: {
-  src: string;
-  label: string;
-  className?: string;
-}) {
+const GALLERY = [
+  { src: "/home/site/classroom-full.jpg", w: 1600, h: 1200, alt: "A full classroom during a lecture" },
+  { src: "/home/site/officer-felicitation.jpg", w: 540, h: 1204, alt: "A police officer felicitating a selected student" },
+  { src: "/home/site/celebration.jpg", w: 1600, h: 1200, alt: "Students celebrating their results" },
+  { src: "/home/site/toppers-gift.jpg", w: 1200, h: 1600, alt: "Toppers honoured with garlands and gifts" },
+  { src: "/home/site/stage-group.jpg", w: 1600, h: 1200, alt: "Selected students with the faculty on stage" },
+  { src: "/home/site/classroom-hall.jpg", w: 1600, h: 1200, alt: "Students attending class in the main hall" },
+  { src: "/home/site/felicitation-day.jpg", w: 1280, h: 960, alt: "Felicitation day at the center" },
+  { src: "/home/site/award.jpg", w: 1200, h: 1600, alt: "Neeraj Sir presenting an award to a student" },
+];
+
+const btnPrimary =
+  "inline-flex items-center justify-center gap-2 rounded-full bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:bg-blue-700";
+const btnGhost =
+  "inline-flex items-center justify-center gap-2 rounded-full border border-slate-300 bg-white px-6 py-3 text-sm font-semibold text-slate-800 transition hover:border-blue-600 hover:text-blue-700";
+
+function SectionTitle({ eyebrow, title, body }: { eyebrow: string; title: string; body?: string }) {
   return (
-    <div
-      className={`group relative overflow-hidden rounded-2xl border border-border bg-gradient-to-br from-primary/15 via-primary/5 to-transparent ${className}`}
-      style={{
-        backgroundImage: `url(${src})`,
-        backgroundSize: "cover",
-        backgroundPosition: "center",
-      }}
-    >
-      <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent opacity-90" />
-      <span className="absolute bottom-3 left-4 text-sm font-semibold text-white drop-shadow">
-        {label}
-      </span>
+    <div className="mx-auto max-w-2xl text-center">
+      <p className="text-xs font-bold uppercase tracking-[0.2em] text-blue-600">{eyebrow}</p>
+      <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">{title}</h2>
+      {body && <p className="mt-3 text-slate-600">{body}</p>}
     </div>
   );
 }
 
 export default function HomePage() {
   return (
-    <main className="min-h-dvh bg-background text-foreground">
-      {/* ── Header ─────────────────────────────────────────────────────────── */}
-      <header className="sticky top-0 z-30 border-b border-border bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <Link href="/" className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-              <GraduationCap className="h-6 w-6" />
-            </span>
-            <span className="flex flex-col leading-tight">
-              <span className="text-base font-bold tracking-tight sm:text-lg">
-                {CENTER_NAME}
-              </span>
-              <span className="text-xs font-medium text-muted-foreground">
-                {CENTER_TAGLINE}
-              </span>
-            </span>
-          </Link>
-
-          <nav className="flex items-center gap-2">
-            <Link
-              href="/leaderboard"
-              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
-            >
-              <Trophy className="h-4 w-4" /> Results
-            </Link>
-          </nav>
-        </div>
-      </header>
+    <main className="min-h-dvh bg-white text-slate-900" style={{ colorScheme: "light" }}>
+      <MarketingHeader phone={CENTER_PHONE} tel={CENTER_TEL} />
 
       {/* ── Hero ───────────────────────────────────────────────────────────── */}
-      <section className="relative overflow-hidden">
-        {/* Decorative brand glow */}
-        <div className="pointer-events-none absolute -top-24 right-0 h-72 w-72 rounded-full bg-primary/20 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 -left-16 h-72 w-72 rounded-full bg-primary/10 blur-3xl" />
+      <section className="relative overflow-hidden bg-gradient-to-b from-blue-50 via-white to-white">
+        <div className="pointer-events-none absolute -right-24 -top-24 h-96 w-96 rounded-full bg-blue-200/40 blur-3xl" />
+        <div className="pointer-events-none absolute -left-24 top-1/2 h-80 w-80 rounded-full bg-amber-100/60 blur-3xl" />
 
-        <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-2">
+        <div className="relative mx-auto grid max-w-6xl items-center gap-12 px-4 pb-16 pt-12 sm:px-6 lg:grid-cols-2 lg:pb-24 lg:pt-20">
           <div>
-            <span className="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
-              <Sparkles className="h-3.5 w-3.5" /> Admissions open — new Foundation &amp; Group-D batches
-            </span>
-            <h1 className="mt-5 text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">
-              Crack Railway, SSC, Bank &amp; Police exams with{" "}
-              <span className="text-primary">expert guidance</span>
+            <h1 className=" text-4xl font-extrabold leading-[1.1] tracking-tight text-slate-900 sm:text-5xl lg:text-6xl">
+              Your government job starts{" "}
+              <span className="bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">right here.</span>
             </h1>
-            <p className="mt-2 text-sm font-semibold uppercase tracking-wide text-primary/80">
-              {CENTER_MOTTO}
+            <p className="mt-3 text-sm font-bold uppercase tracking-[0.18em] text-amber-600">{CENTER_MOTTO}</p>
+            <p className="mt-5 max-w-xl text-lg text-slate-600">
+              Coaching for Railway, SSC, Bank and Police exams by Neeraj Sir (Faculty of Patna) —
+              with weekly mock tests and a live leaderboard to track your progress.
             </p>
-            <p className="mt-4 max-w-xl text-base text-muted-foreground sm:text-lg">
-              {CENTER_NAME} blends the Faculty of Patna with AI-powered practice
-              tests and a live leaderboard — so every aspirant knows exactly where
-              they stand and how to improve.
-            </p>
-
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Link
-                href="/signup"
-                className="inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-              >
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+              <Link href="/signup" className={btnPrimary}>
                 Enroll now <ArrowRight className="h-4 w-4" />
               </Link>
-              <Link
-                href="/leaderboard"
-                className="inline-flex items-center gap-2 rounded-xl border border-border px-6 py-3 text-sm font-semibold transition-colors hover:border-primary hover:text-primary"
-              >
-                <Trophy className="h-4 w-4" /> View leaderboard
-              </Link>
+              <a href={CENTER_TEL} className={btnGhost}>
+                <Phone className="h-4 w-4" /> Call {CENTER_PHONE}
+              </a>
             </div>
-
-            <p className="mt-5 text-sm text-muted-foreground">
-              Already with us?{" "}
-              <Link href="/login/student" className="font-semibold text-primary hover:underline">
-                Student login
-              </Link>{" "}
-              ·{" "}
-              <Link href="/login/teacher" className="font-semibold text-primary hover:underline">
-                Teacher login
-              </Link>
-            </p>
+            <ul className="mt-8 grid max-w-md grid-cols-2 gap-x-6 gap-y-2 text-sm text-slate-600">
+              {["Experienced faculty", "Weekly mock tests", "Doubt-clearing sessions", "Real selections every year"].map((t) => (
+                <li key={t} className="flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" /> {t}
+                </li>
+              ))}
+            </ul>
           </div>
 
-          {/* Hero showcase image (gradient fallback until public/home/hero.jpg exists) */}
-          <div
-            className="relative aspect-[4/3] w-full overflow-hidden rounded-3xl border border-border bg-gradient-to-br from-primary/20 via-primary/5 to-transparent shadow-xl"
-            style={{
-              backgroundImage: "url(/home/hero.jpg)",
-              backgroundSize: "cover",
-              backgroundPosition: "center",
-            }}
-          >
-            <div className="absolute inset-0 flex items-end justify-between gap-3 bg-gradient-to-t from-black/50 to-transparent p-5">
-              <div className="rounded-xl bg-background/90 px-4 py-3 shadow-sm backdrop-blur">
-                <p className="text-lg font-extrabold text-primary">Faculty of Patna</p>
-                <p className="text-xs text-muted-foreground">Experienced mentors</p>
+          {/* Photo collage */}
+          <div className="relative mx-auto w-full max-w-lg lg:max-w-none">
+            <div className="relative aspect-[4/3] overflow-hidden rounded-[2rem] shadow-2xl shadow-blue-900/20 ring-1 ring-black/5">
+              <Image
+                src="/home/site/toppers-garland.jpg"
+                alt="Selected students honoured with garlands at Neeraj Competitive Classes"
+                fill
+                priority
+                sizes="(min-width: 1024px) 560px, 100vw"
+                className="object-cover"
+              />
+            </div>
+            <div className="absolute -bottom-8 -left-4 w-40 overflow-hidden rounded-2xl border-4 border-white shadow-xl sm:-left-8 sm:w-52">
+              <div className="relative aspect-[16/10]">
+                <Image src="/home/site/police-honour.jpg" alt="A police officer honouring a student" fill sizes="208px" className="object-cover" />
               </div>
-              <div className="rounded-xl bg-background/90 px-4 py-3 shadow-sm backdrop-blur">
-                <p className="text-lg font-extrabold text-primary">Police · Army</p>
-                <p className="text-xs text-muted-foreground">Real selections</p>
-              </div>
+            </div>
+            <div className="absolute -right-3 -top-6 rounded-2xl bg-white px-4 py-3 shadow-xl ring-1 ring-black/5 sm:-right-6">
+              <p className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900">
+                <Trophy className="h-4 w-4 text-amber-500" /> Police · Army · SSC
+              </p>
+              <p className="text-xs text-slate-500">Selections every year</p>
             </div>
           </div>
         </div>
       </section>
 
-      {/* ── Stats strip ────────────────────────────────────────────────────── */}
-      <section className="border-y border-border bg-muted/40">
-        <div className="mx-auto grid max-w-6xl grid-cols-2 gap-6 px-4 py-8 sm:px-6 md:grid-cols-4">
-          {STATS.map((s) => (
-            <div key={s.label} className="text-center">
-              <p className="text-3xl font-extrabold text-primary sm:text-4xl">{s.value}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{s.label}</p>
-            </div>
+      {/* ── Exams strip ────────────────────────────────────────────────────── */}
+      <section className="border-y border-slate-100 bg-slate-50">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-2 px-4 py-6 sm:px-6">
+          <span className="mr-2 text-xs font-bold uppercase tracking-[0.18em] text-slate-500">We prepare you for</span>
+          {EXAMS.map((e) => (
+            <span key={e} className="rounded-full bg-white px-3 py-1 text-sm font-medium text-slate-700 ring-1 ring-slate-200">
+              {e}
+            </span>
           ))}
         </div>
       </section>
 
-      {/* ── Why choose us ──────────────────────────────────────────────────── */}
-      <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-        <div className="mx-auto max-w-2xl text-center">
-          <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">Why students choose us</h2>
-          <p className="mt-3 text-muted-foreground">
-            Everything you need to prepare smarter — under one roof.
-          </p>
-        </div>
-
-        <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+      {/* ── Why us ─────────────────────────────────────────────────────────── */}
+      <section className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
+        <SectionTitle eyebrow="Why choose us" title="Everything you need to get selected" />
+        <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
           {FEATURES.map((f) => (
-            <div
-              key={f.title}
-              className="rounded-2xl border border-border bg-card p-6 shadow-sm transition-all hover:-translate-y-1 hover:border-primary/40 hover:shadow-md"
-            >
-              <span className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <div key={f.title} className="rounded-3xl bg-slate-50 p-6 ring-1 ring-slate-100 transition hover:-translate-y-1 hover:bg-white hover:shadow-xl hover:shadow-slate-200/70">
+              <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-md shadow-blue-600/30">
                 <f.icon className="h-6 w-6" />
               </span>
-              <h3 className="mt-4 text-lg font-semibold">{f.title}</h3>
-              <p className="mt-2 text-sm text-muted-foreground">{f.body}</p>
+              <h3 className="mt-5 text-lg font-bold text-slate-900">{f.title}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600">{f.body}</p>
             </div>
           ))}
         </div>
       </section>
 
-      {/* ── Gallery ────────────────────────────────────────────────────────── */}
-      <section className="mx-auto max-w-6xl px-4 pb-4 sm:px-6">
-        <div className="grid gap-4 sm:grid-cols-3 sm:grid-rows-2 sm:[grid-template-areas:'a_a_b''a_a_c']">
-          <GalleryTile
-            src="/home/banner.jpg"
-            label="Our coaching center"
-            className="min-h-56 sm:[grid-area:a]"
-          />
-          <GalleryTile
-            src="/home/classroom.jpg"
-            label="Daily classes in session"
-            className="min-h-44 sm:[grid-area:b]"
-          />
-          <GalleryTile
-            src="/home/toppers.jpg"
-            label="Celebrating our toppers"
-            className="min-h-44 sm:[grid-area:c]"
-          />
+      {/* ── Meet Neeraj Sir ────────────────────────────────────────────────── */}
+      <section className="bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 text-white">
+        <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-20 sm:px-6 lg:grid-cols-[2fr_3fr]">
+          <div className="relative mx-auto aspect-[4/5] w-full max-w-sm overflow-hidden rounded-[2rem] ring-4 ring-white/10">
+            <Image
+              src="/home/site/neeraj-sir.jpg"
+              alt="Neeraj Sir at Neeraj Competitive Classes"
+              fill
+              sizes="(min-width: 1024px) 384px, 90vw"
+              className="object-cover object-bottom"
+            />
+          </div>
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-300">Meet your mentor</p>
+            <h2 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">Neeraj Sir · Faculty of Patna</h2>
+            <Quote className="mt-6 h-8 w-8 text-amber-300" />
+            <p className="mt-2 text-xl font-medium leading-relaxed text-blue-50">
+              Hard work with the right guidance always pays off. We prepare every student
+              like they are the next selection — because they are.
+            </p>
+            <div className="mt-8 grid max-w-md grid-cols-3 gap-4 text-center">
+              {[
+                ["Police", "& Defence"],
+                ["Railway", "& SSC"],
+                ["Bank", "& BSSC"],
+              ].map(([a, b]) => (
+                <div key={a} className="rounded-2xl bg-white/10 px-2 py-4 ring-1 ring-white/10">
+                  <p className="text-lg font-extrabold">{a}</p>
+                  <p className="text-xs text-blue-200">{b}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ── Results poster ─────────────────────────────────────────────────── */}
+      <section className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
+        <div className="grid items-center gap-10 lg:grid-cols-2">
+          <div>
+            <SectionTitle eyebrow="Our results" title="Real students. Real selections." />
+            <p className="mt-4 text-center text-slate-600 lg:text-left">
+              Every year our students join Bihar Police, the Army, SSC and more. Their photos
+              hang on our wall — yours could be next.
+            </p>
+            <div className="mt-6 flex justify-center lg:justify-start">
+              <Link href="/leaderboard" className={btnGhost}>
+                <Trophy className="h-4 w-4" /> See this week&apos;s leaderboard
+              </Link>
+            </div>
+          </div>
+          <div className="relative overflow-hidden rounded-[2rem] shadow-2xl shadow-slate-300 ring-1 ring-black/5">
+            <Image
+              src="/home/site/selections-poster.jpg"
+              alt="Poster of students selected from Neeraj Competitive Classes"
+              width={960}
+              height={722}
+              sizes="(min-width: 1024px) 560px, 100vw"
+              className="h-auto w-full"
+            />
+          </div>
         </div>
       </section>
 
       {/* ── Programs ───────────────────────────────────────────────────────── */}
-      <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-        <div className="mx-auto max-w-2xl text-center">
-          <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">Our programs</h2>
-          <p className="mt-3 text-muted-foreground">
-            Pick the track that matches where you are in your journey.
-          </p>
+      <section id="programs" className="scroll-mt-20 bg-slate-50 py-20">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <SectionTitle eyebrow="Courses" title="Pick your batch" body="Join the track that matches your goal." />
+          <div className="mt-12 grid gap-5 md:grid-cols-3">
+            {PROGRAMS.map((p) => (
+              <div key={p.title} className="flex flex-col rounded-3xl bg-white p-7 shadow-sm ring-1 ring-slate-100">
+                <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
+                  <p.icon className="h-6 w-6" />
+                </span>
+                <h3 className="mt-5 text-xl font-bold text-slate-900">{p.title}</h3>
+                <p className="mt-2 flex-1 text-sm leading-relaxed text-slate-600">{p.body}</p>
+                <Link href="/signup" className="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-blue-700 hover:gap-2.5 transition-all">
+                  Join this batch <ArrowRight className="h-4 w-4" />
+                </Link>
+              </div>
+            ))}
+          </div>
         </div>
+      </section>
 
-        <div className="mt-10 grid gap-6 md:grid-cols-3">
-          {PROGRAMS.map((p) => (
-            <div
-              key={p.title}
-              className="flex flex-col rounded-2xl border border-border bg-card p-7 shadow-sm"
-            >
-              <span className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                <p.icon className="h-6 w-6" />
-              </span>
-              <h3 className="mt-4 text-xl font-semibold">{p.title}</h3>
-              <p className="mt-2 flex-1 text-sm text-muted-foreground">{p.body}</p>
-              <Link
-                href="/signup"
-                className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline"
-              >
-                Join this batch <ArrowRight className="h-4 w-4" />
-              </Link>
+      {/* ── Gallery ────────────────────────────────────────────────────────── */}
+      <section id="gallery" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-20 sm:px-6">
+        <SectionTitle eyebrow="Gallery" title="Life at the center" body="Classes, celebrations and proud moments." />
+        <div className="mt-12 columns-2 gap-4 md:columns-3 [&>*]:mb-4">
+          {GALLERY.map((g) => (
+            <div key={g.src} className="group overflow-hidden rounded-2xl ring-1 ring-black/5 break-inside-avoid">
+              <Image
+                src={g.src}
+                alt={g.alt}
+                width={g.w}
+                height={g.h}
+                sizes="(min-width: 768px) 360px, 50vw"
+                className="h-auto w-full transition duration-500 group-hover:scale-105"
+              />
             </div>
           ))}
         </div>
       </section>
 
-      {/* ── Closing CTA (role buttons again, small) ────────────────────────── */}
-      <section className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
-        <div className="relative overflow-hidden rounded-3xl border border-primary/20 bg-gradient-to-br from-primary/10 via-primary/5 to-transparent p-8 text-center sm:p-12">
-          <Users className="mx-auto h-10 w-10 text-primary" />
-          <h2 className="mt-4 text-2xl font-bold tracking-tight sm:text-3xl">
-            Ready to start your preparation?
-          </h2>
-          <p className="mx-auto mt-3 max-w-xl text-muted-foreground">
-            Create your account with the enrollment code from your teacher, or sign in
-            to continue.
-          </p>
-
-          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-            <Link
-              href="/signup"
-              className="inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-            >
-              Enroll now <ArrowRight className="h-4 w-4" />
-            </Link>
-            <Link
-              href="/login/student"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-4 py-2.5 text-sm font-semibold transition-colors hover:border-primary hover:text-primary"
-            >
-              <GraduationCap className="h-4 w-4" /> Continue as Student
-            </Link>
-            <Link
-              href="/login/teacher"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-4 py-2.5 text-sm font-semibold transition-colors hover:border-primary hover:text-primary"
-            >
-              <Presentation className="h-4 w-4" /> Continue as Teacher
-            </Link>
-          </div>
-
-          <div className="mt-6 flex justify-center">
-            <InstallAppButton />
+      {/* ── Closing CTA ────────────────────────────────────────────────────── */}
+      <section className="px-4 pb-20 sm:px-6">
+        <div className="relative mx-auto max-w-6xl overflow-hidden rounded-[2rem]">
+          <Image src="/home/site/group-banner.jpg" alt="" fill sizes="100vw" className="object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-r from-blue-950/90 via-blue-900/80 to-indigo-900/60" />
+          <div className="relative px-6 py-14 text-center text-white sm:px-12 sm:py-20">
+            <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">Start your preparation today</h2>
+            <p className="mx-auto mt-3 max-w-xl text-blue-100">
+              Register online in two minutes — we&apos;ll confirm your admission and add you to your batch.
+            </p>
+            <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+              <Link href="/signup" className="inline-flex items-center justify-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-semibold text-blue-800 shadow-lg transition hover:bg-blue-50">
+                Enroll now <ArrowRight className="h-4 w-4" />
+              </Link>
+              <a href={CENTER_TEL} className="inline-flex items-center justify-center gap-2 rounded-full border border-white/40 px-6 py-3 text-sm font-semibold text-white transition hover:bg-white/10">
+                <Phone className="h-4 w-4" /> Call us
+              </a>
+            </div>
           </div>
         </div>
       </section>
 
       {/* ── Footer ─────────────────────────────────────────────────────────── */}
-      <footer className="border-t border-border bg-muted/30">
-        <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:grid-cols-2 sm:px-6 lg:grid-cols-3">
+      <footer id="contact" className="scroll-mt-20 border-t border-slate-200 bg-slate-50">
+        <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:grid-cols-2 sm:px-6 lg:grid-cols-3">
           <div>
             <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-                <GraduationCap className="h-5 w-5" />
-              </span>
-              <span className="font-bold">{CENTER_NAME}</span>
+              <NCMark className="h-9 w-9" />
+              <span className="font-extrabold text-slate-900">{CENTER_NAME}</span>
             </div>
-            <p className="mt-3 max-w-xs text-sm text-muted-foreground">
-              Guiding competitive-exam aspirants with expert mentoring and
-              data-driven practice. {CENTER_MOTTO}.
-            </p>
-            <p className="mt-2 text-xs font-medium text-muted-foreground">
-              {CENTER_RUN_BY}
+            <p className="mt-3 max-w-xs text-sm text-slate-600">
+              Competitive-exam coaching run by Neeraj Sir (Faculty of Patna). {CENTER_MOTTO}.
             </p>
           </div>
-
           <div>
-            <h3 className="text-sm font-semibold">Quick links</h3>
-            <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
+            <h3 className="text-sm font-bold text-slate-900">Visit or call</h3>
+            <ul className="mt-3 space-y-3 text-sm text-slate-600">
               <li>
-                <Link href="/leaderboard" className="hover:text-primary">Leaderboard</Link>
+                <a href={CENTER_TEL} className="flex items-center gap-2 hover:text-blue-700">
+                  <Phone className="h-4 w-4 text-blue-600" /> {CENTER_PHONE}
+                </a>
               </li>
               <li>
-                <Link href="/signup" className="hover:text-primary">Enroll / Sign up</Link>
-              </li>
-              <li>
-                <Link href="/login/student" className="hover:text-primary">Student login</Link>
-              </li>
-              <li>
-                <Link href="/login/teacher" className="hover:text-primary">Teacher login</Link>
+                <a href={MAPS_URL} target="_blank" rel="noopener noreferrer" className="flex items-start gap-2 hover:text-blue-700">
+                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" /> {CENTER_ADDRESS}
+                </a>
               </li>
             </ul>
           </div>
-
           <div>
-            <h3 className="text-sm font-semibold">Get in touch</h3>
-            <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
-              <li className="flex items-center gap-2">
-                <Phone className="h-4 w-4 text-primary" /> {CENTER_PHONE}
-              </li>
-              <li className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-primary" /> {CENTER_MOTTO}
-              </li>
-              <li className="flex items-center gap-2">
-                <MapPin className="h-4 w-4 text-primary" /> {CENTER_ADDRESS}
-              </li>
+            <h3 className="text-sm font-bold text-slate-900">Quick links</h3>
+            <ul className="mt-3 space-y-2 text-sm text-slate-600">
+              <li><Link href="/signup" className="hover:text-blue-700">Enroll / Register</Link></li>
+              <li><Link href="/login/student" className="hover:text-blue-700">Student login</Link></li>
+              <li><Link href="/leaderboard" className="hover:text-blue-700">Leaderboard</Link></li>
             </ul>
           </div>
         </div>
-
-        <div className="border-t border-border py-5 text-center text-xs text-muted-foreground">
-          © {new Date().getFullYear()} {CENTER_NAME}. All rights reserved.
+        <div className="border-t border-slate-200 py-5 text-center text-xs text-slate-500">
+          © {new Date().getFullYear()} {CENTER_NAME}. All rights reserved. ·{" "}
+          <Link href="/login/teacher" className="hover:text-slate-700">Staff</Link>
         </div>
       </footer>
     </main>

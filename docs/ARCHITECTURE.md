@@ -78,7 +78,7 @@ only access-control layer**. Consequences every handler must honour:
 ### Pages
 | Route | Group | Role | State |
 |---|---|---|---|
-| `/` | — public coaching-center home page (hero, stats, features, programs, gallery, CTA, footer; Student/Teacher sign-in kept as small buttons; authed users redirected to their home) | public-ish | done (Tailwind) |
+| `/` | — public **marketing** page, always light theme (hero with photo collage, exams strip, why-us, Meet Neeraj Sir, results poster, courses, photo gallery, CTA, contact footer with call + map links; Enroll + Student login only, a small Staff link in the footer; authed users redirected to their home) | public | done (Tailwind) |
 | `/login` (chooser), `/login/student`, `/login/teacher`, `/signup` | — | public | done (Tailwind) |
 | `/admin` | `(protected)` | teacher | done (antd) — live dashboard (counts + recent) |
 | `/admin/batches`, `/admin/batches/new` | `(protected)` | teacher | done (Tailwind) — list w/ counts |
