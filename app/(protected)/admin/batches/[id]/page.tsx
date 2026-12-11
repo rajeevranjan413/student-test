@@ -56,7 +56,6 @@ type Payload = {
   name: string | null;
   start_time: string | null;
   end_time: string | null;
-  secret_pass: string | null;
   description: string | null;
   exam_level: string | null;
   status: string | null;
@@ -315,9 +314,6 @@ export default function BatchDetailPage({
               </Descriptions.Item>
               <Descriptions.Item label="Exam level">
                 {data.exam_level ?? "—"}
-              </Descriptions.Item>
-              <Descriptions.Item label="Secret pass">
-                <Tag>{data.secret_pass ?? "—"}</Tag>
               </Descriptions.Item>
               <Descriptions.Item label="Status">
                 {data.status ?? "—"}

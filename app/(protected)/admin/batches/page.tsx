@@ -7,7 +7,6 @@ import {
   BookOutlined,
   ClockCircleOutlined,
   FileTextOutlined,
-  KeyOutlined,
   PlusOutlined,
   RightOutlined,
   TeamOutlined,
@@ -22,7 +21,6 @@ type Batch = {
   name: string;
   start_time: string | null;
   end_time: string | null;
-  secret_pass: string;
   exam_level?: string | null;
   student_count?: number;
   test_count?: number;
@@ -214,7 +212,6 @@ export default function BatchesPage() {
                       (b.test_count ?? 0) === 1 ? "" : "s"
                     }`}
                   />
-                  <StatPill icon={<KeyOutlined />} label={b.secret_pass} />
                 </div>
               </Card>
             );

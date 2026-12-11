@@ -3,7 +3,7 @@ import { col, withId } from "@/utils/db";
 
 /**
  * Public, no-auth list of active batches for the student signup dropdown.
- * Exposes ONLY public-safe fields (id, name, start_time, end_time) — never `secret_pass`.
+ * Exposes ONLY public-safe fields (id, name, start_time, end_time).
  */
 export async function GET() {
   try {

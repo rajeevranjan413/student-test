@@ -13,8 +13,9 @@ function handleError(error: unknown) {
 }
 
 // GET /api/students — teacher-only roster of every student: profile + contact,
-// enrolled batches, #tests submitted, and last activity. Powers the
-// searchable/filterable students table.
+// enrolled (or requested) batches, #tests submitted, last activity, account status
+// and picture. Includes pending registration requests (`status: "pending"`), which
+// the admin UI shows in its Requests tab (D39).
 export async function GET() {
   try {
     await requireTeacher();
@@ -22,7 +23,17 @@ export async function GET() {
     const students = await (await col("users"))
       .find(
         { role: "student" },
-        { projection: { full_name: 1, email: 1, phone: 1, active: 1, created_at: 1 } }
+        {
+          projection: {
+            full_name: 1,
+            email: 1,
+            phone: 1,
+            active: 1,
+            status: 1,
+            avatar: 1,
+            created_at: 1,
+          },
+        }
       )
       .toArray();
     if (students.length === 0) return NextResponse.json([]);
@@ -73,6 +84,8 @@ export async function GET() {
         last_activity: st?.last ? new Date(st.last).toISOString() : null,
         created_at: (s.created_at as string | null) ?? null,
         active: s.active !== false,
+        status: s.status === "pending" ? "pending" : "approved",
+        avatar: (s.avatar as string | null) ?? null,
       };
     });
 

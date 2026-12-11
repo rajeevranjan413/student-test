@@ -35,6 +35,7 @@ Feature index:
 | F16 | Student "what's new" (new/updated badges + alert counts) | ✅ |
 | F17 | Application settings (admin: registration code + student banners) | ✅ |
 | F18 | MongoDB data layer + own session auth (Supabase removed) | ✅ |
+| F19 | Student registration: email OTP + admin approval (no batch codes) | ✅ |
 
 ---
 
@@ -1123,6 +1124,56 @@ with **no change to any page or API contract** (D38).
 **Code:** `utils/db.ts`, `utils/session.ts`, `utils/auth.ts`, `proxy.ts`, every
 `app/api/**/route.ts`, `utils/{files,push,settings,students,studentTests,studentHomework}.ts`,
 `app/home/page.tsx`, `.env.example`. Rationale in `DECISIONS.md D38`.
+
+---
+
+## F19 — Student registration: email OTP + admin approval (no batch codes)  ✅
+
+**Goal:** a student requests an account; the center verifies it. Supersedes the
+enrollment-code rules in F1/F17 (D39).
+
+**UI:**
+- `/signup` (Tailwind): **Profile picture (optional)**, Name, Phone, Email, Batches
+  (multi-select), Password → "Send OTP" → enter the 6-digit code (resend after 60 s) →
+  "Request submitted" screen.
+- `/login/student`: correct password on a **pending** account → "Account request under
+  review" screen (amber); on a **deactivated** account → "Account deactivated" screen
+  (red). Neither creates a session.
+- `/admin/students` (antd): new **Requests** tab (count badge) listing pending
+  requests with picture, contact, requested batches and time; actions **Approve**,
+  **Edit**, **Reject**. Student rows/detail gain **Edit details**, **Set password**,
+  activate/deactivate, and a status tag (Pending / Active / Inactive).
+- Batch create/edit/list/detail no longer show a code; Settings drops the
+  registration-code card.
+- **Mobile-first:** below the `md` breakpoint the Requests tab renders one card per
+  request (large Approve + Edit/Reject), the student detail actions become a 2-column
+  button grid, the edit dialog goes near-full-width with stacked buttons, and the
+  signup/login forms use 16px inputs (no iOS zoom), larger tap targets and autofill hints.
+  Approval (`status`) and activation (`active`) are shown and controlled separately.
+
+**Rules:**
+- OTP: 6 digits, hashed at rest, 10 min, 5 tries, 60 s cooldown; an account can only be
+  created with a valid code for that email. Emails are unique across pending + approved.
+- New accounts are `status: "pending"`; only `approved` + `active` users can sign in or
+  call any API. Roster, batch enrolment pickers and leaderboard show approved students.
+- Admin may edit name/phone/email/batches/picture before or after approval, set a
+  password (≥ 6 chars), approve, reject (deletes the request) and (de)activate.
+- Picture: optional `data:image/(jpeg|png|webp)` ≤ 150 KB, resized client-side.
+
+**Acceptance:**
+- [x] Registration without a valid OTP is refused; a wrong code 5× forces a new code.
+- [x] A pending student can't sign in and sees the "under review" screen; a deactivated
+      one sees the "deactivated" screen; an approved, active one signs in.
+- [x] Admin sees the request, can edit it, approve it, or reject it; can set a password
+      and (de)activate any student.
+- [x] No batch code anywhere in the UI, API, settings or env.
+- [x] `tsc`, eslint (changed files), `next build` pass; end-to-end API run passes.
+
+**Code:** `utils/mail.ts`, `utils/registration.ts`, `app/api/auth/register/otp/route.ts`,
+`app/api/auth/register/route.ts`, `app/api/auth/login/route.ts`, `utils/auth.ts`,
+`app/api/students/*`, `app/signup/page.tsx`, `app/login/_components/LoginForm.tsx`,
+`app/(protected)/admin/students/*`, `components/admin/StudentEditModal.tsx`,
+batch pages/APIs, settings page/API. Rationale in `DECISIONS.md D39`.
 
 ---
 

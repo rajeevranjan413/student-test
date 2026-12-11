@@ -3,13 +3,16 @@
 import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  Alert,
   App,
+  Avatar,
   Button,
   Card,
   Col,
   Descriptions,
   Empty,
   Flex,
+  Grid,
   Popconfirm,
   Row,
   Space,
@@ -22,9 +25,18 @@ import type { ColumnsType } from "antd/es/table";
 import {
   ArrowLeftOutlined,
   CheckCircleOutlined,
+  CheckOutlined,
   DeleteOutlined,
+  EditOutlined,
+  KeyOutlined,
   StopOutlined,
+  UserOutlined,
 } from "@ant-design/icons";
+import {
+  SetPasswordModal,
+  StudentEditModal,
+  patchStudent,
+} from "@/components/admin/StudentEditModal";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { ResponsiveTable } from "@/components/layout/ResponsiveTable";
 import { formatBatchTiming } from "@/utils/batch";
@@ -62,6 +74,10 @@ type Payload = {
     phone: string | null;
     active: boolean;
     created_at: string | null;
+    status: "pending" | "approved";
+    avatar: string | null;
+    email_verified_at: string | null;
+    approved_at: string | null;
   };
   batches: { id: string; name: string | null; start_time: string | null; end_time: string | null }[];
   history: HistoryRow[];
@@ -100,6 +116,24 @@ export default function StudentDetailPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const isDesktop = Grid.useBreakpoint().md ?? true;
+  const [editOpen, setEditOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
+
+  const approve = async () => {
+    setBusy(true);
+    try {
+      await patchStudent(id, { status: "approved" });
+      setData((prev) =>
+        prev ? { ...prev, student: { ...prev.student, status: "approved" } } : prev
+      );
+      message.success("Request approved — the student can sign in now.");
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : "Approve failed");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const setActive = async (active: boolean) => {
     setBusy(true);
@@ -257,6 +291,7 @@ export default function StudentDetailPage({
     );
 
   const { student, batches, history, summary } = data;
+  const pending = student.status === "pending";
 
   return (
     <PageContainer>
@@ -276,18 +311,47 @@ export default function StudentDetailPage({
         wrap
         style={{ margin: "0 0 16px" }}
       >
-        <Space align="center" size={12}>
+        <Space align="center" size={12} wrap>
+          <Avatar size={56} src={student.avatar ?? undefined} icon={<UserOutlined />} />
           <Title level={3} style={{ margin: 0 }}>
             {student.full_name ?? "Student"}
           </Title>
+          {/* Two independent states (D39): approval of the registration, and active/inactive. */}
+          <Tag color={pending ? "gold" : "blue"}>{pending ? "Pending approval" : "Approved"}</Tag>
           <Tag color={student.active ? "green" : "red"}>
             {student.active ? "Active" : "Inactive"}
           </Tag>
         </Space>
-        <Space wrap>
+        <div
+          style={
+            isDesktop
+              ? { display: "flex", flexWrap: "wrap", gap: 8 }
+              : { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, width: "100%" }
+          }
+        >
+          {pending && (
+            <Button
+              type="primary"
+              icon={<CheckOutlined />}
+              loading={busy}
+              onClick={approve}
+              block={!isDesktop}
+              size={isDesktop ? "middle" : "large"}
+              style={isDesktop ? undefined : { gridColumn: "1 / -1" }}
+            >
+              Approve
+            </Button>
+          )}
+          <Button icon={<EditOutlined />} block={!isDesktop} onClick={() => setEditOpen(true)}>
+            Edit details
+          </Button>
+          <Button icon={<KeyOutlined />} block={!isDesktop} onClick={() => setPasswordOpen(true)}>
+            Set password
+          </Button>
           {student.active ? (
             <Button
               icon={<StopOutlined />}
+              block={!isDesktop}
               loading={busy}
               onClick={() => setActive(false)}
             >
@@ -296,6 +360,7 @@ export default function StudentDetailPage({
           ) : (
             <Button
               icon={<CheckCircleOutlined />}
+              block={!isDesktop}
               loading={busy}
               onClick={() => setActive(true)}
             >
@@ -303,19 +368,33 @@ export default function StudentDetailPage({
             </Button>
           )}
           <Popconfirm
-            title="Delete this student?"
-            description="This permanently removes the account and all its history."
-            okText="Delete"
+            title={pending ? "Reject this request?" : "Delete this student?"}
+            description={
+              pending
+                ? "The registration request is removed."
+                : "This permanently removes the account and all its history."
+            }
+            okText={pending ? "Reject" : "Delete"}
             okButtonProps={{ danger: true }}
             cancelText="Cancel"
             onConfirm={remove}
           >
-            <Button danger icon={<DeleteOutlined />} loading={busy}>
-              Delete
+            <Button danger icon={<DeleteOutlined />} loading={busy} block={!isDesktop}>
+              {pending ? "Reject" : "Delete"}
             </Button>
           </Popconfirm>
-        </Space>
+        </div>
       </Flex>
+
+      {pending && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="Registration request awaiting your review"
+          description="The student verified their email. Check (and edit, if needed) their details and batches, then approve — they can't sign in until you do."
+        />
+      )}
 
       <Row gutter={[16, 16]}>
         <Col xs={24} md={14}>
@@ -327,9 +406,17 @@ export default function StudentDetailPage({
               <Descriptions.Item label="Phone">
                 {student.phone ?? "—"}
               </Descriptions.Item>
-              <Descriptions.Item label="Joined">
+              <Descriptions.Item label={pending ? "Requested" : "Joined"}>
                 {fmt(student.created_at)}
               </Descriptions.Item>
+              {student.email_verified_at && (
+                <Descriptions.Item label="Email verified">
+                  {fmt(student.email_verified_at)}
+                </Descriptions.Item>
+              )}
+              {student.approved_at && (
+                <Descriptions.Item label="Approved">{fmt(student.approved_at)}</Descriptions.Item>
+              )}
               <Descriptions.Item label="Batches">
                 {batches.length === 0 ? (
                   <Text type="secondary">Not enrolled in any batch.</Text>
@@ -408,6 +495,48 @@ export default function StudentDetailPage({
           }}
         />
       </Card>
+      <StudentEditModal
+        key={editOpen ? "open" : "closed"}
+        student={{
+          id: student.id,
+          full_name: student.full_name,
+          email: student.email,
+          phone: student.phone,
+          avatar: student.avatar,
+          status: student.status,
+          batches: batches.map((b) => ({ id: b.id, name: b.name })),
+        }}
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        onSaved={(u) =>
+          setData((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  student: {
+                    ...prev.student,
+                    full_name: u.full_name,
+                    email: u.email,
+                    phone: u.phone,
+                    avatar: u.avatar,
+                    status: u.status,
+                  },
+                  batches: u.batches.map((b) => ({
+                    id: b.id,
+                    name: b.name,
+                    start_time: prev.batches.find((x) => x.id === b.id)?.start_time ?? null,
+                    end_time: prev.batches.find((x) => x.id === b.id)?.end_time ?? null,
+                  })),
+                }
+              : prev
+          )
+        }
+      />
+      <SetPasswordModal
+        student={{ id: student.id, full_name: student.full_name }}
+        open={passwordOpen}
+        onClose={() => setPasswordOpen(false)}
+      />
     </PageContainer>
   );
 }

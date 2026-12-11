@@ -4,11 +4,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   App,
+  Avatar,
+  Badge,
   Button,
   Card,
   Dropdown,
   Empty,
   Flex,
+  Grid,
   Input,
   Segmented,
   Select,
@@ -21,17 +24,29 @@ import type { MenuProps } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
   CheckCircleOutlined,
+  CheckOutlined,
+  CloseOutlined,
   DeleteOutlined,
+  EditOutlined,
+  KeyOutlined,
   MoreOutlined,
+  SafetyCertificateOutlined,
   SearchOutlined,
   StopOutlined,
   TeamOutlined,
+  UserOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { ResponsiveTable } from "@/components/layout/ResponsiveTable";
 import { BatchPicker } from "@/components/admin/BatchPicker";
 import { DrillHeader } from "@/components/admin/DrillHeader";
 import { useDrillStack } from "@/components/admin/useDrillStack";
+import {
+  SetPasswordModal,
+  StudentEditModal,
+  patchStudent,
+  type EditableStudent,
+} from "@/components/admin/StudentEditModal";
 
 const { Title, Text } = Typography;
 
@@ -55,9 +70,11 @@ type StudentRow = {
   last_activity: string | null;
   created_at: string | null;
   active: boolean;
+  status: "pending" | "approved";
+  avatar: string | null;
 };
 
-type Tab = "all" | "batches";
+type Tab = "requests" | "all" | "batches";
 type View = { mode: "grid" } | { mode: "batch"; batchId: string; batchName: string };
 
 function fmt(dt: string | null) {
@@ -75,6 +92,13 @@ export default function StudentsPage() {
   const [search, setSearch] = useState("");
   const [batchFilter, setBatchFilter] = useState<string | undefined>();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const isDesktop = Grid.useBreakpoint().md ?? true;
+  const [editing, setEditing] = useState<StudentRow | null>(null);
+  const [passwordFor, setPasswordFor] = useState<StudentRow | null>(null);
+
+  // Pending registration requests vs real (approved) students (D39).
+  const requests = useMemo(() => rows.filter((r) => r.status === "pending"), [rows]);
+  const students = useMemo(() => rows.filter((r) => r.status !== "pending"), [rows]);
 
   // Batch-wise drill (grid → a batch's students), mirroring the D29 drill pattern.
   const { current, push, back, jumpTo } = useDrillStack<View>({ mode: "grid" });
@@ -89,7 +113,10 @@ export default function StudentsPage() {
           );
           return;
         }
-        setRows(await res.json());
+        const data: StudentRow[] = await res.json();
+        setRows(data);
+        // Land on the Requests tab when there's something to review.
+        if (data.some((r) => r.status === "pending")) setTab("requests");
       } catch {
         setError("Failed to load students.");
       } finally {
@@ -100,15 +127,15 @@ export default function StudentsPage() {
 
   const batchOptions = useMemo(() => {
     const seen = new Map<string, string>();
-    for (const r of rows)
+    for (const r of students)
       for (const b of r.batches) if (b.id) seen.set(b.id, b.name ?? "—");
     return [...seen.entries()].map(([id, name]) => ({ value: id, label: name }));
-  }, [rows]);
+  }, [students]);
 
   // One card per batch a student is enrolled in, with its live student count.
   const batchCards = useMemo(() => {
     const map = new Map<string, { batch: Batch; count: number }>();
-    for (const r of rows)
+    for (const r of students)
       for (const b of r.batches) {
         if (!b.id) continue;
         const entry = map.get(b.id) ?? { batch: b, count: 0 };
@@ -124,16 +151,16 @@ export default function StudentsPage() {
         count,
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [rows]);
+  }, [students]);
 
   // Rows for whichever list is showing: the All-students filter, or a batch drill.
   const listRows = useMemo(() => {
     if (tab === "batches") {
       if (current.mode !== "batch") return [];
-      return rows.filter((r) => r.batches.some((b) => b.id === current.batchId));
+      return students.filter((r) => r.batches.some((b) => b.id === current.batchId));
     }
     const q = search.trim().toLowerCase();
-    return rows.filter((r) => {
+    return students.filter((r) => {
       if (batchFilter && !r.batches.some((b) => b.id === batchFilter)) return false;
       if (!q) return true;
       return (
@@ -142,7 +169,29 @@ export default function StudentsPage() {
         (r.phone ?? "").toLowerCase().includes(q)
       );
     });
-  }, [rows, tab, current, search, batchFilter]);
+  }, [students, tab, current, search, batchFilter]);
+
+  const approve = useCallback(
+    async (student: StudentRow) => {
+      setBusyId(student.id);
+      try {
+        await patchStudent(student.id, { status: "approved" });
+        setRows((prev) =>
+          prev.map((r) => (r.id === student.id ? { ...r, status: "approved" } : r))
+        );
+        message.success(`${student.full_name ?? "Student"} approved — they can sign in now.`);
+      } catch (err) {
+        message.error(err instanceof Error ? err.message : "Approve failed");
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [message]
+  );
+
+  const onEdited = useCallback((u: EditableStudent) => {
+    setRows((prev) => prev.map((r) => (r.id === u.id ? { ...r, ...u } : r)));
+  }, []);
 
   const setActive = useCallback(
     async (student: StudentRow, active: boolean) => {
@@ -196,12 +245,16 @@ export default function StudentsPage() {
 
   const confirmRemove = useCallback(
     (student: StudentRow) => {
+      const pending = student.status === "pending";
       modal.confirm({
-        title: `Delete ${student.full_name ?? "this student"}?`,
+        title: pending
+          ? `Reject ${student.full_name ?? "this"} request?`
+          : `Delete ${student.full_name ?? "this student"}?`,
         icon: <DeleteOutlined style={{ color: "#ff4d4f" }} />,
-        content:
-          "This permanently removes the account and all its enrollments and history. This cannot be undone.",
-        okText: "Delete",
+        content: pending
+          ? "The registration request is removed. They can register again with the same email."
+          : "This permanently removes the account and all its enrollments and history. This cannot be undone.",
+        okText: pending ? "Reject" : "Delete",
         okButtonProps: { danger: true },
         cancelText: "Cancel",
         onOk: () => remove(student),
@@ -215,7 +268,12 @@ export default function StudentsPage() {
       title: "Name",
       dataIndex: "full_name",
       key: "full_name",
-      render: (n: string | null) => <Text strong>{n ?? "Student"}</Text>,
+      render: (n: string | null, r) => (
+        <Space>
+          <Avatar src={r.avatar ?? undefined} icon={<UserOutlined />} />
+          <Text strong>{n ?? "Student"}</Text>
+        </Space>
+      ),
       sorter: (a, b) => (a.full_name ?? "").localeCompare(b.full_name ?? ""),
     },
     {
@@ -280,6 +338,9 @@ export default function StudentsPage() {
       align: "right",
       render: (_, r) => {
         const items: MenuProps["items"] = [
+          { key: "edit", icon: <EditOutlined />, label: "Edit details" },
+          { key: "password", icon: <KeyOutlined />, label: "Set password" },
+          { type: "divider" },
           r.active
             ? { key: "deactivate", icon: <StopOutlined />, label: "Deactivate" }
             : { key: "activate", icon: <CheckCircleOutlined />, label: "Activate" },
@@ -295,7 +356,9 @@ export default function StudentsPage() {
                 items,
                 onClick: ({ key, domEvent }) => {
                   domEvent.stopPropagation();
-                  if (key === "activate") setActive(r, true);
+                  if (key === "edit") setEditing(r);
+                  else if (key === "password") setPasswordFor(r);
+                  else if (key === "activate") setActive(r, true);
                   else if (key === "deactivate") setActive(r, false);
                   else if (key === "delete") confirmRemove(r);
                 },
@@ -313,6 +376,161 @@ export default function StudentsPage() {
       },
     },
   ];
+
+  const requestColumns: ColumnsType<StudentRow> = [
+    {
+      title: "Student",
+      key: "student",
+      render: (_, r) => (
+        <Space>
+          <Avatar size={44} src={r.avatar ?? undefined} icon={<UserOutlined />} />
+          <div>
+            <Text strong>{r.full_name ?? "Student"}</Text>
+            <div>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                {r.email}{" "}
+                <SafetyCertificateOutlined style={{ color: "#52c41a" }} title="Email verified" />
+              </Text>
+            </div>
+          </div>
+        </Space>
+      ),
+    },
+    { title: "Phone", dataIndex: "phone", key: "phone", render: (v: string | null) => v ?? "—" },
+    {
+      title: "Requested batches",
+      key: "batches",
+      render: (_, r) =>
+        r.batches.length === 0 ? (
+          <Text type="secondary">—</Text>
+        ) : (
+          <Space size={[4, 4]} wrap>
+            {r.batches.map((b) => (
+              <Tag key={b.id} color="purple">
+                {b.name ?? "—"}
+              </Tag>
+            ))}
+          </Space>
+        ),
+    },
+    {
+      title: "Requested",
+      dataIndex: "created_at",
+      key: "created_at",
+      render: fmt,
+      defaultSortOrder: "descend",
+      sorter: (a, b) =>
+        (a.created_at ? Date.parse(a.created_at) : 0) - (b.created_at ? Date.parse(b.created_at) : 0),
+    },
+    {
+      title: "Actions",
+      key: "actions",
+      align: "right",
+      render: (_, r) => (
+        <Space onClick={(e) => e.stopPropagation()} wrap>
+          <Button
+            type="primary"
+            icon={<CheckOutlined />}
+            loading={busyId === r.id}
+            onClick={() => approve(r)}
+          >
+            Approve
+          </Button>
+          <Button icon={<EditOutlined />} onClick={() => setEditing(r)}>
+            Edit
+          </Button>
+          <Button danger icon={<CloseOutlined />} onClick={() => confirmRemove(r)}>
+            Reject
+          </Button>
+        </Space>
+      ),
+    },
+  ];
+
+  // Phones: one card per request with thumb-sized, full-width actions.
+  const requestCards = loading ? (
+    <Flex justify="center" style={{ padding: 32 }}>
+      <Spin />
+    </Flex>
+  ) : requests.length === 0 ? (
+    <Card>
+      <Empty description="No pending registration requests." />
+    </Card>
+  ) : (
+    <Flex vertical gap={12}>
+      {requests.map((r) => (
+        <Card key={r.id} styles={{ body: { padding: 16 } }}>
+          <Flex gap={12} align="center" onClick={() => router.push(`/admin/students/${r.id}`)}>
+            <Avatar size={56} src={r.avatar ?? undefined} icon={<UserOutlined />} style={{ flexShrink: 0 }} />
+            <div style={{ minWidth: 0 }}>
+              <Text strong style={{ fontSize: 16 }}>
+                {r.full_name ?? "Student"}
+              </Text>
+              <div>
+                <Text type="secondary" ellipsis style={{ fontSize: 13, maxWidth: "100%" }}>
+                  {r.email} <SafetyCertificateOutlined style={{ color: "#52c41a" }} />
+                </Text>
+              </div>
+              {r.phone && (
+                <a href={`tel:${r.phone}`} onClick={(e) => e.stopPropagation()} style={{ fontSize: 13 }}>
+                  {r.phone}
+                </a>
+              )}
+            </div>
+          </Flex>
+          {r.batches.length > 0 && (
+            <Space size={[4, 4]} wrap style={{ marginTop: 12 }}>
+              {r.batches.map((b) => (
+                <Tag key={b.id} color="purple">
+                  {b.name ?? "—"}
+                </Tag>
+              ))}
+            </Space>
+          )}
+          <div style={{ marginTop: 8 }}>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              Requested {fmt(r.created_at)}
+            </Text>
+          </div>
+          <Button
+            type="primary"
+            block
+            size="large"
+            icon={<CheckOutlined />}
+            loading={busyId === r.id}
+            onClick={() => approve(r)}
+            style={{ marginTop: 12 }}
+          >
+            Approve
+          </Button>
+          <Flex gap={8} style={{ marginTop: 8 }}>
+            <Button block icon={<EditOutlined />} onClick={() => setEditing(r)}>
+              Edit
+            </Button>
+            <Button block danger icon={<CloseOutlined />} onClick={() => confirmRemove(r)}>
+              Reject
+            </Button>
+          </Flex>
+        </Card>
+      ))}
+    </Flex>
+  );
+
+  const requestsTable = isDesktop ? (
+    <Card>
+      <ResponsiveTable
+        rowKey="id"
+        loading={loading}
+        columns={requestColumns}
+        dataSource={requests}
+        scroll={{ x: "max-content" }}
+        pagination={{ pageSize: 20, hideOnSinglePage: true }}
+        locale={{ emptyText: <Empty description="No pending registration requests." /> }}
+      />
+    </Card>
+  ) : (
+    requestCards
+  );
 
   const table = (
     <Card>
@@ -360,7 +578,7 @@ export default function StudentsPage() {
         </div>
       </div>
 
-      <div style={{ margin: "20px 0" }}>
+      <div style={{ margin: "20px 0", overflowX: "auto" }}>
         <Segmented
           value={tab}
           onChange={(v) => {
@@ -370,6 +588,15 @@ export default function StudentsPage() {
             if (next === "batches") jumpTo(0);
           }}
           options={[
+            {
+              label: (
+                <Space size={6}>
+                  Requests
+                  <Badge count={requests.length} size="small" color="#faad14" />
+                </Space>
+              ),
+              value: "requests",
+            },
             { label: "All students", value: "all" },
             { label: "Batch-wise", value: "batches" },
           ]}
@@ -380,6 +607,8 @@ export default function StudentsPage() {
         <Card>
           <Text type="danger">{error}</Text>
         </Card>
+      ) : tab === "requests" ? (
+        requestsTable
       ) : tab === "all" ? (
         <>
           <Flex gap={12} wrap style={{ marginBottom: 20 }}>
@@ -438,6 +667,18 @@ export default function StudentsPage() {
           {table}
         </>
       )}
+      <StudentEditModal
+        key={editing?.id ?? "none"}
+        student={editing}
+        open={editing != null}
+        onClose={() => setEditing(null)}
+        onSaved={onEdited}
+      />
+      <SetPasswordModal
+        student={passwordFor}
+        open={passwordFor != null}
+        onClose={() => setPasswordFor(null)}
+      />
     </PageContainer>
   );
 }

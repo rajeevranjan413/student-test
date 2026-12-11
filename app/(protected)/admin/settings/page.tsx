@@ -17,7 +17,6 @@ import {
 import type { UploadFile } from "antd";
 import {
   DeleteOutlined,
-  KeyOutlined,
   PictureOutlined,
   PlusOutlined,
   SaveOutlined,
@@ -28,8 +27,8 @@ import { uploadFilesDirect } from "@/utils/uploadClient";
 const { Title, Text, Paragraph } = Typography;
 
 /**
- * Admin application settings (F17). Two cards to start — the multi-batch
- * registration code and the student home banner slides — with room for more later.
+ * Admin application settings (F17): the student home banner slides, with room for
+ * more later. (The registration code card was removed with batch codes — D39.)
  * Teacher-only; the API (`/api/admin/settings`) re-enforces that server-side.
  */
 
@@ -44,11 +43,6 @@ export default function AdminSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [maxBanners, setMaxBanners] = useState(8);
 
-  // Registration code
-  const [secret, setSecret] = useState("");
-  const [secretSource, setSecretSource] = useState<"db" | "env" | "none">("none");
-  const [savingSecret, setSavingSecret] = useState(false);
-
   // Banners
   const [saved, setSaved] = useState<SavedBanner[]>([]);
   const [pending, setPending] = useState<PendingBanner[]>([]);
@@ -60,8 +54,6 @@ export default function AdminSettingsPage() {
         const res = await fetch("/api/admin/settings");
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Failed to load settings.");
-        setSecret(data.registrationSecret ?? "");
-        setSecretSource(data.registrationSecretSource ?? "none");
         setSaved(Array.isArray(data.banners) ? data.banners : []);
         if (typeof data.maxBanners === "number") setMaxBanners(data.maxBanners);
       } catch (e) {
@@ -73,25 +65,6 @@ export default function AdminSettingsPage() {
     // message is stable from App.useApp; run once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const saveSecret = async () => {
-    setSavingSecret(true);
-    try {
-      const res = await fetch("/api/admin/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ registrationSecret: secret }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Failed to save.");
-      setSecretSource(secret.trim() ? "db" : "env");
-      message.success("Registration code saved.");
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : "Failed to save.");
-    } finally {
-      setSavingSecret(false);
-    }
-  };
 
   const totalBanners = saved.length + pending.length;
 
@@ -172,45 +145,6 @@ export default function AdminSettingsPage() {
         Settings
       </Title>
       <Text type="secondary">Application settings for your coaching center.</Text>
-
-      {/* Registration code -------------------------------------------------- */}
-      <Card
-        style={{ marginTop: 20 }}
-        title={
-          <Space>
-            <KeyOutlined />
-            Multi-batch registration code
-          </Space>
-        }
-      >
-        <Paragraph type="secondary" style={{ marginTop: 0 }}>
-          Students who register for <b>more than one batch</b> at once must enter this
-          code. A student picking a single batch uses that batch&apos;s own enrollment
-          code instead. Leave blank to fall back to the <code>REGISTRATION_SECRET_PASS</code>{" "}
-          environment variable (and to disable multi-batch signup if that is also unset).
-        </Paragraph>
-        <div style={{ marginBottom: 8 }}>
-          {secretSource === "db" && <Tag color="blue">Currently set here (database)</Tag>}
-          {secretSource === "env" && <Tag color="gold">Currently using the env fallback</Tag>}
-          {secretSource === "none" && <Tag>Not set — multi-batch signup disabled</Tag>}
-        </div>
-        <Space.Compact style={{ width: "100%", maxWidth: 460 }}>
-          <Input.Password
-            value={secret}
-            onChange={(e) => setSecret(e.target.value)}
-            placeholder="Enter a center-wide registration code"
-            visibilityToggle
-          />
-          <Button
-            type="primary"
-            icon={<SaveOutlined />}
-            loading={savingSecret}
-            onClick={saveSecret}
-          >
-            Save
-          </Button>
-        </Space.Compact>
-      </Card>
 
       {/* Student banners ---------------------------------------------------- */}
       <Card

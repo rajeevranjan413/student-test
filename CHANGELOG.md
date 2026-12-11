@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 2026-12-11 — Student registration: email OTP + admin approval; batch codes removed (F19 / D39)
+
+**Changed**
+- `/signup`: optional profile picture, name, phone, email, batches, password → email
+  OTP → "request submitted". Accounts start `pending`.
+- Login shows dedicated "request pending" / "account deactivated" screens; only
+  approved + active users get a session.
+- `/admin/students`: **Requests** tab (approve / edit / reject); edit details, set
+  password and (de)activate from the list and the detail page; pictures + status tags.
+- Batch codes and the registration-code setting removed from UI, API, DB (unset at
+  startup) and env (`REGISTRATION_SECRET_PASS` gone; `SMTP_*`, `ADMIN_NOTIFY_EMAIL` added).
+- New: `utils/mail.ts` (Gmail SMTP via nodemailer), `utils/registration.ts`,
+  `utils/avatar.ts`, `components/admin/StudentEditModal.tsx`,
+  `POST /api/auth/register/otp`.
+
+**Verified:** tsc, eslint (changed files), next build pass; 29-check E2E (OTP, pending,
+edit, approve, password, deactivate, no codes) passes against Atlas.
+
 ## 2026-12-11 — Database moved to MongoDB Atlas; Supabase removed (F18 / D38)
 
 Production was down: the Supabase project behind `NEXT_PUBLIC_SUPABASE_URL` no longer

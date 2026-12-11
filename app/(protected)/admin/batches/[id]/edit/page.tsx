@@ -23,7 +23,6 @@ type BatchForm = {
   name: string;
   start_time: string;
   end_time: string;
-  secret_pass: string;
   description?: string;
   exam_level?: string;
 };
@@ -56,7 +55,6 @@ export default function EditBatchPage({
           name: b.name ?? "",
           start_time: toTimeInputValue(b.start_time),
           end_time: toTimeInputValue(b.end_time),
-          secret_pass: b.secret_pass ?? "",
           description: b.description ?? "",
           exam_level: b.exam_level ?? "",
         });
@@ -78,7 +76,6 @@ export default function EditBatchPage({
           name: values.name,
           start_time: values.start_time,
           end_time: values.end_time,
-          secret_pass: values.secret_pass,
           description: values.description || null,
           exam_level: values.exam_level || null,
         }),
@@ -161,13 +158,6 @@ export default function EditBatchPage({
               <Input type="time" />
             </Form.Item>
           </Flex>
-          <Form.Item
-            name="secret_pass"
-            label="Secret pass code"
-            rules={[{ required: true, message: "Enter a secret pass code" }]}
-          >
-            <Input placeholder="e.g. CS101-FALL" />
-          </Form.Item>
           <Form.Item name="exam_level" label="Exam level">
             <Input placeholder="Optional" />
           </Form.Item>

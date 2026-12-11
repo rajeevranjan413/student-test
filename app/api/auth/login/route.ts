@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { col, isDuplicateKey, newId, nowIso } from "@/utils/db";
-import type { Role, UserDoc } from "@/utils/auth";
+import { accountState, type Role, type UserDoc } from "@/utils/auth";
 import { SESSION_COOKIE, createSessionToken, sessionCookieOptions } from "@/utils/session";
 
 /**
@@ -62,12 +62,27 @@ export async function POST(request: Request) {
     }
 
     if (!user) throw new Error("Could not load the account.");
-    if (user.active === false) {
+    // The password checked out, so it's safe to say WHY there's no session (D39): the
+    // login page renders a dedicated screen for each state.
+    const state = accountState(user);
+    if (state === "pending")
       return NextResponse.json(
-        { error: "This account has been deactivated. Please contact the center." },
+        {
+          error: "Your account request is waiting for approval from the center.",
+          accountState: "pending",
+          name: user.full_name,
+        },
         { status: 403 }
       );
-    }
+    if (state === "deactivated")
+      return NextResponse.json(
+        {
+          error: "This account has been deactivated. Please contact the center.",
+          accountState: "deactivated",
+          name: user.full_name,
+        },
+        { status: 403 }
+      );
 
     const role: Role = user.role === "teacher" ? "teacher" : "student";
 

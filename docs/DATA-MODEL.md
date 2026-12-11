@@ -51,8 +51,12 @@ users ─────────────────────┬─< stu
 | `password_hash` | text | bcrypt; **never** returned by any API |
 | `role` | user_role | `student` \| `teacher` |
 | `full_name` | text | display name (also used publicly on the leaderboard) |
-| `phone` | text | optional contact (teacher-only) |
+| `phone` | text | contact number (teacher-only); required for self-registered students |
+| `status` | text | `pending` (self-registered, awaiting admin approval) \| `approved`. Missing = `approved` (pre-D39 accounts). Only approved users can sign in (D39) |
 | `active` | bool | `false` = deactivated: login refused and existing sessions stop working |
+| `avatar` | text | optional profile picture as a `data:image/(jpeg\|png\|webp);base64,…` URI, ≤ 150 KB (D39) |
+| `email_verified_at` | timestamptz | when the OTP was confirmed (self-registered students) |
+| `approved_at` | timestamptz | when the admin approved the request |
 | `created_at` | timestamptz | |
 
 Email/phone are contact details — only teacher routes return them. Other
@@ -66,7 +70,6 @@ collections' `student_id`/`teacher_id`/`user_id` reference `users._id`.
 | `start_time` | time | class start time-of-day (the "batch timing") |
 | `end_time` | time | class end time-of-day |
 | `teacher_id` | uuid | → users, owner |
-| `secret_pass` | text | **unique**; per-batch enrollment code (never exposed publicly) |
 | `description` | text | optional |
 | `exam_level` | text | optional |
 | `start_date` | timestamptz | optional (calendar start date — distinct from `start_time`) |
@@ -324,6 +327,15 @@ pushed. This makes the periodic **test-live cron** idempotent (a student is remi
 once, however often the cron runs) and makes a re-publish a no-op. Server-side writes
 only.
 
+### email_otps (D39 — pending email verification codes)
+| Field | Type | Notes |
+|---|---|---|
+| `_id` | text | the lower-cased email |
+| `code_hash` | text | SHA-256 of `email:code`; the plain code is never stored |
+| `attempts` | int | wrong tries so far (max 5, then the code is void) |
+| `sent_at` | timestamptz | last send (60 s resend cooldown) |
+| `expires_at` | Date | 10 min after sending; **TTL index** deletes the document |
+
 ### app_settings (F17 — runtime admin-editable settings)
 | Column | Type | Notes |
 |---|---|---|
@@ -333,10 +345,6 @@ only.
 | `updated_by` | uuid | → users; who last changed it |
 
 A small key-value store the admin edits from `/admin/settings` (no redeploy). Keys:
-- `registration_secret_pass` → `{ "value": "<code>" }` — the center-wide code for
-  **multi-batch** self-registration (F1/D35). Overrides the `REGISTRATION_SECRET_PASS`
-  env when present; the register route resolves the effective value via
-  `getRegistrationSecret()` (`utils/settings.ts`).
 - `student_banners` → `{ "items": [ { "key": "<r2 object key>", "alt": "<text>" } ] }` —
   the student home carousel slides (F12). Image bytes live in the private R2 bucket
   under `settings/banners/`; absent ⇒ the student home shows the bundled
@@ -383,7 +391,7 @@ add implicitly is now explicit in code:
 | Collection | Student may read… (enforced in) |
 |---|---|
 | `users` | nothing directly; own id comes from the session. Contact fields only in teacher routes. |
-| `batches` | enrolled batches' public fields (`/api/student/batches`); `secret_pass` only in teacher routes + registration check. |
+| `batches` | enrolled batches' public fields (`/api/student/batches`). |
 | `quizzes` / `questions` | published/closed, **non-archived** tests in enrolled batches (`requireStudentTest`, `/api/student/tests`); question bodies **without** answers until submitted. |
 | `quiz_attempts` / `homework_attempts` | own attempts only; written only by the server's start/autosave/submit/mark-done code. |
 | `subjects` / `study_materials` / `study_material_files` | non-archived rows in enrolled batches; downloads re-check enrollment per request. |
@@ -391,9 +399,10 @@ add implicitly is now explicit in code:
 | `app_settings` | nothing (banner images only, via signed URLs). |
 
 **Indexes** (`ensureIndexes()`, idempotent, run once per server process):
-- unique: `users.email`, `batches.secret_pass` (sparse), `student_batches(student_id, batch_id)`,
+- unique: `users.email`, `student_batches(student_id, batch_id)`,
   `quiz_attempts(quiz_id, student_id)`, `homework_attempts(homework_id, student_id)`,
   `push_subscriptions.endpoint`, `notification_events(type, ref_id, user_id)`.
+- TTL: `email_otps.expires_at`.
 - lookup: the `batch_id` / parent-id fields used by list and count queries.
 
 ## Open items

@@ -3,11 +3,14 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Mail, Lock, Loader2, ArrowLeft, GraduationCap, Presentation } from "lucide-react";
+import { Mail, Lock, Loader2, ArrowLeft, GraduationCap, Presentation, Clock, ShieldOff } from "lucide-react";
 
 type Role = "student" | "teacher";
 
 const ROLE_ICON = { student: GraduationCap, teacher: Presentation } as const;
+
+/** Why a correct password still didn't sign the student in (D39). */
+type AccountState = { kind: "pending" | "deactivated"; name: string | null };
 
 /**
  * Single-purpose sign-in form. The role is fixed by which page renders it
@@ -33,6 +36,7 @@ export function LoginForm({
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [accountState, setAccountState] = useState<AccountState | null>(null);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -49,6 +53,10 @@ export function LoginForm({
       const data = await res.json();
 
       if (!res.ok) {
+        if (data.accountState === "pending" || data.accountState === "deactivated") {
+          setAccountState({ kind: data.accountState, name: data.name ?? null });
+          return;
+        }
         throw new Error(data.error || "Failed to login");
       }
 
@@ -64,15 +72,26 @@ export function LoginForm({
     }
   };
 
+  if (accountState)
+    return (
+      <AccountStateScreen
+        state={accountState}
+        onBack={() => {
+          setAccountState(null);
+          setPassword("");
+        }}
+      />
+    );
+
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-gray-50 dark:bg-[#09090b] transition-colors duration-300">
-      <div className="w-full max-w-md bg-background rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-8">
+    <div className="min-h-[100dvh] flex flex-col items-center justify-start sm:justify-center px-4 py-6 sm:p-6 bg-gray-50 dark:bg-[#09090b] transition-colors duration-300">
+      <div className="w-full max-w-md bg-background rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-5 sm:p-8">
         <Link href="/login" className="inline-flex items-center text-sm text-gray-500 hover:text-primary mb-6 transition-colors">
           <ArrowLeft className="h-4 w-4 mr-2" />
           Back
         </Link>
 
-        <div className="text-center mb-8">
+        <div className="text-center mb-6 sm:mb-8">
           <div className="mx-auto h-12 w-12 bg-primary/10 text-primary rounded-full flex items-center justify-center mb-4">
             <Icon className="h-6 w-6" />
           </div>
@@ -96,7 +115,7 @@ export function LoginForm({
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-foreground"
+                className="w-full pl-10 pr-4 py-2.5 text-base sm:text-sm bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-foreground"
                 placeholder="Enter your email"
               />
             </div>
@@ -111,7 +130,7 @@ export function LoginForm({
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-foreground"
+                className="w-full pl-10 pr-4 py-2.5 text-base sm:text-sm bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-foreground"
                 placeholder="Enter your password"
               />
             </div>
@@ -120,7 +139,7 @@ export function LoginForm({
           <button
             type="submit"
             disabled={loading}
-            className="w-full flex items-center justify-center py-2.5 px-4 bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg font-medium transition-colors disabled:opacity-70"
+            className="w-full flex items-center justify-center py-3 sm:py-2.5 px-4 bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg font-medium transition-colors disabled:opacity-70"
           >
             {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : "Sign In"}
           </button>
@@ -143,6 +162,56 @@ export function LoginForm({
             </Link>
           </p>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** Full-card screens for a pending request vs a deactivated account (D39). */
+function AccountStateScreen({ state, onBack }: { state: AccountState; onBack: () => void }) {
+  const pending = state.kind === "pending";
+  const first = state.name?.split(" ")[0];
+  return (
+    <div className="min-h-[100dvh] flex flex-col items-center justify-start sm:justify-center px-4 py-6 sm:p-6 bg-gray-50 dark:bg-[#09090b] transition-colors duration-300">
+      <div
+        className={`w-full max-w-md bg-background rounded-2xl border shadow-sm p-5 sm:p-8 text-center ${
+          pending ? "border-amber-200 dark:border-amber-900/60" : "border-red-200 dark:border-red-900/60"
+        }`}
+      >
+        <div
+          className={`mx-auto h-14 w-14 rounded-full flex items-center justify-center mb-4 ${
+            pending
+              ? "bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400"
+              : "bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400"
+          }`}
+        >
+          {pending ? <Clock className="h-7 w-7" /> : <ShieldOff className="h-7 w-7" />}
+        </div>
+        <span
+          className={`inline-block rounded-full px-3 py-1 text-xs font-semibold mb-3 ${
+            pending
+              ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+              : "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300"
+          }`}
+        >
+          {pending ? "Account request pending" : "Account deactivated"}
+        </span>
+        <h1 className="text-2xl font-bold text-foreground">
+          {pending ? `Almost there${first ? `, ${first}` : ""}!` : "Access paused"}
+        </h1>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mt-3">
+          {pending
+            ? "Your email is verified and your registration request is with the center. You can sign in as soon as the admin reviews and approves your details."
+            : "Your student account has been deactivated by the center. Please contact the center office to have it reactivated."}
+        </p>
+        <button
+          type="button"
+          onClick={onBack}
+          className="mt-6 inline-flex w-full items-center justify-center py-3 sm:py-2.5 px-4 border border-gray-300 dark:border-gray-700 text-foreground hover:bg-gray-50 dark:hover:bg-gray-800/50 rounded-lg font-medium transition-colors"
+        >
+          <ArrowLeft className="h-4 w-4 mr-2" />
+          Back to sign in
+        </button>
       </div>
     </div>
   );

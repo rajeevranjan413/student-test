@@ -1,5 +1,5 @@
 // GET/PUT /api/admin/settings — the admin (teacher) reads and writes the runtime
-// app settings (F17): the multi-batch registration code and the student home banners.
+// app settings (F17): the student home banners.
 //
 // Teacher-only. GET returns the current values plus short-lived signed preview URLs
 // for the banners; PUT upserts whichever keys are present in the body.
@@ -11,7 +11,6 @@ import {
   SETTINGS_BUCKET,
   SETTINGS_KEYS,
   getBannerItems,
-  getRegistrationSecret,
   setSettingValue,
   type BannerItem,
 } from "@/utils/settings";
@@ -35,7 +34,6 @@ export async function GET() {
   try {
     await requireTeacher();
 
-    const secret = await getRegistrationSecret();
     const bannerItems = await getBannerItems();
 
     // Sign a short-lived preview URL per banner (skip any object that has vanished).
@@ -54,8 +52,6 @@ export async function GET() {
     );
 
     return NextResponse.json({
-      registrationSecret: secret.value ?? "",
-      registrationSecretSource: secret.source, // 'db' | 'env' | 'none'
       banners,
       maxBanners: MAX_BANNERS,
     });
@@ -65,22 +61,11 @@ export async function GET() {
 }
 
 // PUT — upsert the settings present in the body:
-//   { registrationSecret?: string, banners?: { key: string, alt?: string }[] }
+//   { banners?: { key: string, alt?: string }[] }
 export async function PUT(request: Request) {
   try {
     const { user } = await requireTeacher();
     const body = await request.json().catch(() => ({}));
-
-    // --- Registration code ---------------------------------------------------
-    if (Object.prototype.hasOwnProperty.call(body, "registrationSecret")) {
-      const value = body.registrationSecret;
-      if (typeof value !== "string") return bad("Registration code must be text.");
-      await setSettingValue(
-        SETTINGS_KEYS.registrationSecret,
-        { value: value.trim() },
-        user.id
-      );
-    }
 
     // --- Student banners -----------------------------------------------------
     if (Object.prototype.hasOwnProperty.call(body, "banners")) {

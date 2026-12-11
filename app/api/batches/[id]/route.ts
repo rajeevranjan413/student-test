@@ -1,15 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireTeacher } from "@/utils/auth";
-import { col, isDuplicateKey, withId } from "@/utils/db";
+import { col, withId } from "@/utils/db";
 
 function handleError(error: unknown) {
   if (error instanceof AuthError)
     return NextResponse.json({ error: error.message }, { status: error.status });
-  if (isDuplicateKey(error))
-    return NextResponse.json(
-      { error: "That enrollment code is already used by another batch." },
-      { status: 409 }
-    );
   return NextResponse.json(
     { error: error instanceof Error ? error.message : "Unknown error" },
     { status: 500 }
@@ -36,7 +31,7 @@ export async function GET(
 
     // Contact details (email/phone) are teacher-only; this route is teacher-gated.
     const allStudents = await (await col("users"))
-      .find({ role: "student" }, { projection: { full_name: 1, email: 1, phone: 1 } })
+      .find({ role: "student", status: { $ne: "pending" } }, { projection: { full_name: 1, email: 1, phone: 1 } })
       .toArray();
 
     const students = allStudents
@@ -80,12 +75,11 @@ export async function PUT(
   try {
     await requireTeacher();
     const { id } = await params;
-    const { name, start_time, end_time, secret_pass, description, exam_level } =
-      await request.json();
+    const { name, start_time, end_time, description, exam_level } = await request.json();
 
     // Only set fields that were sent (undefined = leave unchanged).
     const update = Object.fromEntries(
-      Object.entries({ name, start_time, end_time, secret_pass, description, exam_level }).filter(
+      Object.entries({ name, start_time, end_time, description, exam_level }).filter(
         ([, v]) => v !== undefined
       )
     );

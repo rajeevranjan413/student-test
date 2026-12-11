@@ -49,7 +49,7 @@ only access-control layer**. Consequences every handler must honour:
   `loadScorableQuestions`); student payloads use the answer-free projection.
 - **Uniqueness lives in indexes** (`ensureIndexes()` in `utils/db.ts`): single
   attempt per (quiz, student) and (homework, student), one enrollment per pair,
-  unique email, unique batch `secret_pass`, notification dedupe.
+  unique email, notification dedupe; plus a TTL index that expires OTP codes.
 
 ## 3. Auth & roles
 
@@ -64,14 +64,14 @@ only access-control layer**. Consequences every handler must honour:
   deactivation (`active=false`) or deletion takes effect immediately; a dead session's
   cookie is cleared.
 - The single teacher account is bootstrapped from `TEACHER_EMAIL`/`TEACHER_PASSWORD`
-  on first login (`app/api/auth/login`). Students self-register by selecting **one or
-  more** batches (`app/api/auth/register`); the required enrollment code
-  depends on the selection — **one batch** uses **that batch's** own `secret_pass`,
-  while **multiple batches** require the center-wide multi-batch code — the
-  `registration_secret_pass` **app setting** (admin-editable, F17) when set, else the
-  **`REGISTRATION_SECRET_PASS`** env (resolved by `getRegistrationSecret()`,
-  `utils/settings.ts`); if neither is set, multi-batch signup is disabled. A valid code
-  enrolls them in **all** selected batches. See `DECISIONS.md D18`, `D23`, `D35`, `D37`.
+  on first login (`app/api/auth/login`). Students **request** an account (D39): the
+  signup form (picture optional, name, phone, email, one or more batches, password)
+  first gets an email OTP (`/api/auth/register/otp`, Gmail SMTP via `utils/mail.ts`),
+  then `app/api/auth/register` verifies the code and creates a `status: "pending"` user
+  enrolled in the chosen batches. The admin approves / edits / rejects it from the
+  **Requests** tab on `/admin/students`; until then login answers `403` with
+  `accountState: "pending"` (and `"deactivated"` for `active=false`), which the login
+  page renders as dedicated screens. There are no batch or registration codes.
 
 ## 4. Route map
 
@@ -103,7 +103,8 @@ only access-control layer**. Consequences every handler must honour:
 ### API (all under `app/api/`)
 | Endpoint | Method | Guard | Purpose |
 |---|---|---|---|
-| `/auth/login`, `/auth/logout`, `/auth/register` | POST | mixed | session lifecycle |
+| `/auth/login`, `/auth/logout`, `/auth/register` | POST | mixed | session lifecycle; register = OTP-verified **account request** (pending) — D39 |
+| `/auth/register/otp` | POST | none | email a 6-digit verification code for registration (rate-limited) — D39 |
 | `/batches` | GET, POST | teacher | list active (+ student/test counts) / create |
 | `/batches/[id]` | GET, PUT, DELETE | teacher | detail (batch + students + available + tests) / update / **archive** |
 | `/batches/[id]/students` | POST, DELETE | teacher | enroll / remove a student (batch-owner checked) |
@@ -114,7 +115,7 @@ only access-control layer**. Consequences every handler must honour:
 | `/tests/[id]` | GET, PUT, DELETE | teacher | full test + questions (with answers) / update settings + questions / **delete or archive** |
 | `/tests/[id]/results` | GET | teacher | per-enrolled-student late/missed report + roll-up |
 | `/students` | GET | teacher | roster: profile + contact + batches + activity + account status |
-| `/students/[id]` | GET, PATCH, DELETE | teacher | student detail (profile + batches + history) / activate-deactivate account (`users.active`) / delete account (and its enrollments, attempts, push subs) |
+| `/students/[id]` | GET, PATCH, DELETE | teacher | student detail (profile + batches + history) / approve, edit details + batches, set password, activate-deactivate / delete account or reject request (D39) |
 | `/student/batches` | GET | student | the student's enrolled batches (powers the header batch switcher) |
 | `/student/tests` | GET | student | dashboard: enrolled tests + phase + attempt state |
 | `/student/tests/[id]` | GET, PATCH | student | take-page bootstrap + answer autosave |
@@ -122,7 +123,7 @@ only access-control layer**. Consequences every handler must honour:
 | `/student/tests/[id]/submit` | POST | student | submit + server-side scoring |
 | `/homework` | GET, POST | teacher | list own homework (opt. `?batch=`) / create (JSON; MCQ = questions, file = R2 keys from a presigned upload, D36) |
 | `/uploads/sign` | POST | teacher | mint presigned R2 **PUT** URLs for direct browser uploads (study-material / homework, up to 2 GB; D36; also the `banner` scope for F17 settings images) |
-| `/admin/settings` | GET, PUT | teacher | read/write app settings — registration code + student banners (F17) |
+| `/admin/settings` | GET, PUT | teacher | read/write app settings — student banners (F17) |
 | `/student/banners` | GET | any user | student home carousel slides: signed R2 URLs from the setting, else bundled defaults (F17) |
 | `/homework/[id]` | GET, DELETE | teacher | full homework (with MCQ answers) / delete or **archive** |
 | `/homework/[id]/download` | GET | teacher **or** enrolled student | authorize, then return a short-lived signed URL for a `file` homework (`?mode=view\|download`) |

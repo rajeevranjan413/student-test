@@ -7,7 +7,6 @@ import { col, type Doc } from "./db";
 
 /** Setting keys stored as `app_settings._id`. */
 export const SETTINGS_KEYS = {
-  registrationSecret: "registration_secret_pass",
   studentBanners: "student_banners",
 } as const;
 
@@ -39,28 +38,6 @@ export async function setSettingValue(
     { $set: { value, updated_at: new Date().toISOString(), updated_by: userId } },
     { upsert: true }
   );
-}
-
-/**
- * The effective multi-batch registration code (F1 / D35): the DB setting when a
- * non-empty one exists, otherwise the REGISTRATION_SECRET_PASS env fallback.
- * Returns null when neither is set (multi-batch self-registration is then disabled).
- */
-export async function getRegistrationSecret(): Promise<{
-  value: string | null;
-  source: "db" | "env" | "none";
-}> {
-  const raw = await getSettingValue(SETTINGS_KEYS.registrationSecret);
-  const dbValue =
-    raw && typeof raw === "object" && typeof (raw as { value?: unknown }).value === "string"
-      ? ((raw as { value: string }).value.trim() || null)
-      : null;
-  if (dbValue) return { value: dbValue, source: "db" };
-
-  const env = process.env.REGISTRATION_SECRET_PASS?.trim() || null;
-  if (env) return { value: env, source: "env" };
-
-  return { value: null, source: "none" };
 }
 
 /** Read the configured banner list (empty array when unset or malformed). */

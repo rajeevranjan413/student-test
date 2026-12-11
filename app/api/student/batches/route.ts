@@ -15,7 +15,7 @@ function handleError(error: unknown) {
 // GET /api/student/batches — the batches the signed-in student is enrolled in.
 // Powers the header batch switcher (shown only when a student has >1 batch) and
 // is scoped to the student's own enrollments.
-// Public-safe fields only — never `secret_pass`.
+// Public-safe fields only.
 export async function GET() {
   try {
     const { user } = await requireStudent();

@@ -1,7 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { AuthError, requireTeacher } from "@/utils/auth";
+import bcrypt from "bcryptjs";
+import { AuthError, requireTeacher, type UserDoc } from "@/utils/auth";
 import { contactFor } from "@/utils/students";
-import { col } from "@/utils/db";
+import { col, isDuplicateKey, newId, nowIso } from "@/utils/db";
+import { trySendMail } from "@/utils/mail";
+import {
+  activeBatchIds,
+  isValidEmail,
+  normalizeEmail,
+  normalizePhone,
+  validateAvatar,
+} from "@/utils/registration";
 import { computePhase, computeTiming, deriveOutcome } from "@/utils/test";
 
 function handleError(error: unknown) {
@@ -39,7 +48,7 @@ export async function GET(
     // Profile — must be a student (404 otherwise, don't leak teachers here).
     const profile = await (await col("users")).findOne(
       { _id: id },
-      { projection: { full_name: 1, created_at: 1, role: 1 } }
+      { projection: { full_name: 1, created_at: 1, role: 1, status: 1, avatar: 1, email_verified_at: 1, approved_at: 1 } }
     );
     if (!profile || profile.role !== "student")
       return NextResponse.json({ error: "Student not found." }, { status: 404 });
@@ -174,6 +183,10 @@ export async function GET(
         phone: contact.phone,
         active: contact.active,
         created_at: profile.created_at ?? null,
+        status: profile.status === "pending" ? "pending" : "approved",
+        avatar: (profile.avatar as string | null) ?? null,
+        email_verified_at: (profile.email_verified_at as string | null) ?? null,
+        approved_at: (profile.approved_at as string | null) ?? null,
       },
       batches,
       history,
@@ -195,9 +208,13 @@ async function assertStudent(id: string) {
   return profile;
 }
 
-// PATCH /api/students/[id] — teacher-only: activate/deactivate a student account.
-// Body: { active: boolean }. A deactivated account can't sign in and its existing
-// session stops working on the next request (utils/auth.ts checks `active`);
+// PATCH /api/students/[id] — teacher-only account management (F5/F19, D39). Every
+// field is optional; send only what changes:
+//   { status: "approved" }            approve a pending registration request
+//   { active: boolean }               activate / deactivate (blocks sign-in + sessions)
+//   { full_name, phone, email, avatar } edit details (also allowed before approval)
+//   { batchIds: string[] }            replace the student's batch enrollments
+//   { password: string }              set a new password (≥ 6 chars)
 // 404 for a non-student id so a teacher account is never touched.
 export async function PATCH(
   request: NextRequest,
@@ -207,26 +224,119 @@ export async function PATCH(
     await requireTeacher();
     const { id } = await params;
 
-    const student = await assertStudent(id);
-    if (!student)
+    const users = await col<UserDoc>("users");
+    const student = await users.findOne({ _id: id });
+    if (!student || student.role !== "student")
       return NextResponse.json({ error: "Student not found." }, { status: 404 });
 
-    const body = (await request.json().catch(() => ({}))) as { active?: unknown };
-    if (typeof body.active !== "boolean")
-      return NextResponse.json(
-        { error: "Body must include a boolean `active`." },
-        { status: 400 }
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const has = (k: string) => Object.prototype.hasOwnProperty.call(body, k);
+    const bad = (error: string) => NextResponse.json({ error }, { status: 400 });
+    const set: Partial<UserDoc> = {};
+
+    if (has("active")) {
+      if (typeof body.active !== "boolean") return bad("`active` must be true or false.");
+      set.active = body.active;
+    }
+    const approving = has("status");
+    if (approving) {
+      if (body.status !== "approved") return bad("`status` can only be set to \"approved\".");
+      if (student.status === "pending") {
+        set.status = "approved";
+        set.approved_at = nowIso();
+      }
+    }
+    if (has("full_name")) {
+      const name = String(body.full_name ?? "").trim();
+      if (!name) return bad("Name can't be empty.");
+      set.full_name = name;
+    }
+    if (has("phone")) {
+      const phone = normalizePhone(body.phone);
+      if (!phone) return bad("Enter a valid phone number (10–15 digits).");
+      set.phone = phone;
+    }
+    if (has("email")) {
+      const email = normalizeEmail(body.email);
+      if (!isValidEmail(email)) return bad("Enter a valid email address.");
+      if (email === process.env.TEACHER_EMAIL?.trim().toLowerCase())
+        return NextResponse.json({ error: "That email is already in use." }, { status: 409 });
+      set.email = email;
+    }
+    if (has("avatar")) {
+      const avatar = validateAvatar(body.avatar);
+      if (!avatar.ok) return bad("The profile picture must be a small JPEG, PNG or WebP image.");
+      set.avatar = avatar.value;
+    }
+    if (has("password")) {
+      const password = typeof body.password === "string" ? body.password : "";
+      if (password.length < 6) return bad("Password must be at least 6 characters.");
+      set.password_hash = await bcrypt.hash(password, 10);
+    }
+
+    let batchIds: string[] | null = null;
+    if (has("batchIds")) {
+      if (!Array.isArray(body.batchIds)) return bad("`batchIds` must be a list.");
+      const requested = (body.batchIds as unknown[]).filter(
+        (v): v is string => typeof v === "string" && v.length > 0
+      );
+      batchIds = await activeBatchIds(requested);
+      if (batchIds.length !== new Set(requested).size)
+        return bad("One or more selected batches are not available.");
+    }
+
+    if (Object.keys(set).length > 0) {
+      try {
+        await users.updateOne({ _id: id }, { $set: set });
+      } catch (err) {
+        if (isDuplicateKey(err))
+          return NextResponse.json({ error: "That email is already in use." }, { status: 409 });
+        throw err;
+      }
+    }
+
+    if (batchIds) {
+      const enrollments = await col("student_batches");
+      await enrollments.deleteMany({ student_id: id, batch_id: { $nin: batchIds } });
+      const existing = new Set(
+        (await enrollments.find({ student_id: id }, { projection: { batch_id: 1 } }).toArray()).map(
+          (e) => e.batch_id as string
+        )
+      );
+      const toAdd = batchIds.filter((b) => !existing.has(b));
+      if (toAdd.length > 0)
+        await enrollments.insertMany(
+          toAdd.map((batch_id) => ({ _id: newId(), student_id: id, batch_id, created_at: nowIso() })),
+          { ordered: false }
+        );
+    }
+
+    // Tell the student they can sign in now (best-effort).
+    if (set.status === "approved")
+      await trySendMail(
+        set.email ?? student.email,
+        "Your student account is approved",
+        `Hi ${set.full_name ?? student.full_name ?? "there"},\n\nYour account has been approved. You can now sign in with your email and password.`
       );
 
-    await (await col("users")).updateOne({ _id: id }, { $set: { active: body.active } });
-
-    return NextResponse.json({ id, active: body.active });
+    const updated = await users.findOne({ _id: id });
+    return NextResponse.json({
+      id,
+      full_name: updated?.full_name ?? null,
+      email: updated?.email ?? null,
+      phone: updated?.phone ?? null,
+      avatar: updated?.avatar ?? null,
+      active: updated?.active !== false,
+      status: updated?.status === "pending" ? "pending" : "approved",
+      batch_ids: batchIds ?? undefined,
+    });
   } catch (error) {
     return handleError(error);
   }
 }
 
-// DELETE /api/students/[id] — teacher-only: permanently remove a student account.
+// DELETE /api/students/[id] — teacher-only: permanently remove a student account, or
+// reject a pending registration request (same operation).
 // Deletes the user and everything owned by them (enrollments, attempts, homework
 // attempts, push subscriptions, notification log). Intentional hard-delete (F5) —
 // the admin's explicit choice, gated by a confirm in the UI.

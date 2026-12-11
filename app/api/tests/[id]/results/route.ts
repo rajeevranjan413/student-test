@@ -56,19 +56,24 @@ export async function GET(
       : "upcoming";
 
     // Enrolled students in this test's batch (so non-attempters show as missed).
-    const enrolled = await (await col("student_batches"))
+    // Pending (not yet approved) registrations are left out of the cohort.
+    const enrolledLinks = await (await col("student_batches"))
       .find({ batch_id: quiz.batch_id }, { projection: { student_id: 1 } })
       .toArray();
     const names = new Map(
       (
         await (await col("users"))
           .find(
-            { _id: { $in: enrolled.map((e) => e.student_id as string) } },
+            {
+              _id: { $in: enrolledLinks.map((e) => e.student_id as string) },
+              status: { $ne: "pending" },
+            },
             { projection: { full_name: 1 } }
           )
           .toArray()
       ).map((u) => [u._id, u.full_name as string | null])
     );
+    const enrolled = enrolledLinks.filter((e) => names.has(e.student_id as string));
 
     // Every attempt at this test, keyed by student for a single lookup.
     const attempts = await (await col("quiz_attempts")).find({ quiz_id: id }).toArray();

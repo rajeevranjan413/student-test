@@ -67,7 +67,7 @@ export async function GET(request: Request) {
     // Display names — students only, public-safe.
     const studentIds = Array.from(agg.keys());
     const profiles = await (await col("users"))
-      .find({ _id: { $in: studentIds }, role: "student" }, { projection: { full_name: 1 } })
+      .find({ _id: { $in: studentIds }, role: "student", status: { $ne: "pending" } }, { projection: { full_name: 1 } })
       .toArray();
     const nameById = new Map<string, string | null>();
     for (const p of profiles) nameById.set(p._id, (p.full_name as string | null) ?? null);

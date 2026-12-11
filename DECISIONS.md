@@ -1042,3 +1042,40 @@ teacher account is still bootstrapped from `TEACHER_EMAIL`/`TEACHER_PASSWORD` on
 (`querySrv ECONNREFUSED`). Set `MONGODB_DNS_SERVERS=8.8.8.8,1.1.1.1` locally to resolve via
 public DNS; not needed on Vercel. Atlas **Network Access** must allow Vercel's egress
 (`0.0.0.0/0` on the free tier).
+
+## D39 — Student self-registration: email OTP + admin approval; batch codes removed — DONE
+
+**Context (maintainer request, 2026-12-11):** registration should be *verified by the
+center*, not gated by shared codes. New form: Name, Phone, Email, Batch(es), Password,
+optional profile picture. The email is proven with an OTP; the account then waits for
+the admin to review (and optionally edit) it before the student can sign in. The admin
+also manages passwords and activation. Batch enrollment codes are removed entirely.
+
+**Decisions:**
+- **Account state = `users.status`** (`pending` | `approved`) **plus** the existing
+  `users.active`. A missing `status` means `approved` (all pre-D39 accounts). Only an
+  `approved` + `active` user gets a session; `getAuthedUser` re-checks both per request.
+- **Login reveals state only after the password checks out**, returning `403` with
+  `accountState: "pending" | "deactivated"` so the login page shows a dedicated screen
+  for each (instead of a generic error). A wrong password never reveals the state.
+- **OTP:** 6 digits, stored **hashed** (SHA-256 with the email) in `email_otps`, 10-min
+  expiry (Mongo TTL index), max 5 wrong tries, 60 s resend cooldown. The code is checked
+  by the register call itself, so an account can only be created for a verified address.
+- **Email transport: Gmail SMTP via `nodemailer`** (`SMTP_USER` + a Gmail App Password in
+  `SMTP_PASS`) — free, no domain needed (maintainer's choice). When SMTP is unset in
+  development the OTP is printed to the server log; in production sending fails with a
+  clear 503.
+- **Admin notification:** pending requests appear in a **Requests** tab on
+  `/admin/students` (with a count). Optionally `ADMIN_NOTIFY_EMAIL` also gets an email
+  per request; approval emails the student (both best-effort).
+- **Profile picture:** optional; resized in the browser to ≤256 px JPEG and stored inline
+  on the user as a `data:` URI (≤150 KB, validated server-side). Chosen over R2 because
+  the upload happens **before** an account exists (no unauthenticated presigned PUTs) and
+  the image is tiny.
+- **Admin controls** (`PATCH /api/students/[id]`): approve, edit name/phone/email/batches/
+  picture (also before approval), set a new password, activate/deactivate. Reject =
+  delete the request.
+- **Batch codes removed** (supersedes the code rules of D18, D23, D35 and the registration
+  code part of D37): no `secret_pass` on batches (field + unique index dropped at
+  startup), no `registration_secret_pass` setting, no `REGISTRATION_SECRET_PASS` env.
+  Students pick any active batches; the admin's approval is the gate.

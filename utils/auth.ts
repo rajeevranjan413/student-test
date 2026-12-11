@@ -19,6 +19,17 @@ export type AuthedUser = {
   role: Role;
 };
 
+export type AccountStatus = "pending" | "approved";
+
+/** Whether a user may hold a session; pending is checked before deactivated. */
+export function accountState(
+  u: Pick<UserDoc, "active" | "status">
+): "ok" | "pending" | "deactivated" {
+  if (u.status === "pending") return "pending";
+  if (u.active === false) return "deactivated";
+  return "ok";
+}
+
 /** A stored user (the merged auth.users + profiles of the SQL era). */
 export type UserDoc = Doc & {
   email: string;
@@ -27,10 +38,15 @@ export type UserDoc = Doc & {
   role: Role;
   full_name: string | null;
   active: boolean;
+  /** `pending` until the admin approves a self-registration (D39); missing = approved. */
+  status?: AccountStatus;
+  avatar?: string | null;
+  email_verified_at?: string | null;
+  approved_at?: string | null;
   created_at: string;
 };
 
-/** Resolve the authenticated, active user from the session cookie, or null. */
+/** Resolve the authenticated, approved + active user from the session cookie, or null. */
 export async function getAuthedUser(): Promise<AuthedUser | null> {
   const cookieStore = await cookies();
   const claims = await verifySessionToken(cookieStore.get(SESSION_COOKIE)?.value);
@@ -39,11 +55,11 @@ export async function getAuthedUser(): Promise<AuthedUser | null> {
   const users = await col<UserDoc>("users");
   const user = await users.findOne(
     { _id: claims.sub },
-    { projection: { email: 1, role: 1, active: 1 } }
+    { projection: { email: 1, role: 1, active: 1, status: 1 } }
   );
-  if (!user || user.active === false) {
-    // Deleted / deactivated: drop the cookie so the proxy stops treating the
-    // browser as signed in (otherwise /login would bounce back to the dashboard).
+  if (!user || accountState(user) !== "ok") {
+    // Deleted / deactivated / not yet approved: drop the cookie so the proxy stops
+    // treating the browser as signed in (otherwise /login would bounce back).
     try {
       cookieStore.delete(SESSION_COOKIE);
     } catch {

@@ -8,7 +8,7 @@ import { ArrowLeft, Loader2, Save } from "lucide-react";
 export default function CreateBatchPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
-  const [formData, setFormData] = useState({ name: "", start_time: "", end_time: "", secret_pass: "" });
+  const [formData, setFormData] = useState({ name: "", start_time: "", end_time: "" });
   const [error, setError] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -55,10 +55,6 @@ export default function CreateBatchPage() {
               <label className="block text-sm font-medium text-foreground mb-1.5">End Time</label>
               <input type="time" required value={formData.end_time} onChange={(e) => setFormData({...formData, end_time: e.target.value})} className="w-full px-4 py-2 bg-transparent border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-foreground placeholder:text-muted-foreground" />
             </div>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-foreground mb-1.5">Secret Password</label>
-            <input type="text" required value={formData.secret_pass} onChange={(e) => setFormData({...formData, secret_pass: e.target.value})} className="w-full px-4 py-2 bg-transparent border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-foreground placeholder:text-muted-foreground" placeholder="e.g. CS101-FALL" />
           </div>
           <button type="submit" disabled={loading} className="w-full flex items-center justify-center py-2.5 px-4 mt-4 bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg font-medium transition-colors disabled:opacity-70">
             {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <><Save className="h-5 w-5 mr-2" /> Save Batch</>}

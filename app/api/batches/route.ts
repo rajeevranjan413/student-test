@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { AuthError, requireTeacher } from "@/utils/auth";
-import { col, countBy, fields, isDuplicateKey, newId, nowIso, withId } from "@/utils/db";
+import { col, countBy, fields, newId, nowIso, withId } from "@/utils/db";
 
 // 1. READ ALL (GET) — teacher only. Excludes archived batches by default.
 export async function GET(request: Request) {
@@ -17,7 +17,6 @@ export async function GET(request: Request) {
           "end_time",
           "description",
           "exam_level",
-          "secret_pass",
           "status",
           "created_at"
         ),
@@ -53,12 +52,11 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const { user } = await requireTeacher();
-    const { name, start_time, end_time, secret_pass, description, exam_level } =
-      await request.json();
+    const { name, start_time, end_time, description, exam_level } = await request.json();
 
-    if (!name || !start_time || !end_time || !secret_pass) {
+    if (!name || !start_time || !end_time) {
       return NextResponse.json(
-        { error: "name, start_time, end_time, and secret_pass are required" },
+        { error: "name, start_time and end_time are required" },
         { status: 400 }
       );
     }
@@ -68,7 +66,6 @@ export async function POST(request: Request) {
       name,
       start_time,
       end_time,
-      secret_pass,
       description: description ?? null,
       exam_level: exam_level ?? null,
       start_date: null,
@@ -77,16 +74,7 @@ export async function POST(request: Request) {
       archived_at: null,
       created_at: nowIso(),
     };
-    try {
-      await (await col("batches")).insertOne(doc);
-    } catch (err) {
-      if (isDuplicateKey(err))
-        return NextResponse.json(
-          { error: "That enrollment code is already used by another batch." },
-          { status: 409 }
-        );
-      throw err;
-    }
+    await (await col("batches")).insertOne(doc);
     return NextResponse.json(withId(doc));
   } catch (error) {
     if (error instanceof AuthError)

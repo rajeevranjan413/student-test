@@ -26,7 +26,8 @@ export type CollectionName =
   | "homework_attempts"
   | "push_subscriptions"
   | "notification_events"
-  | "app_settings";
+  | "app_settings"
+  | "email_otps";
 
 /** A stored document: string `_id` plus arbitrary fields. */
 export type Doc = Document & { _id: string };
@@ -107,7 +108,8 @@ export async function col<T extends Doc = Doc>(name: CollectionName): Promise<Co
 async function ensureIndexes(db: Db): Promise<void> {
   await Promise.all([
     db.collection("users").createIndex({ email: 1 }, { unique: true }),
-    db.collection("batches").createIndex({ secret_pass: 1 }, { unique: true, sparse: true }),
+    db.collection("users").createIndex({ role: 1, status: 1 }),
+    db.collection("email_otps").createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }),
     db.collection("batches").createIndex({ teacher_id: 1, status: 1 }),
     db.collection("student_batches").createIndex({ student_id: 1, batch_id: 1 }, { unique: true }),
     db.collection("student_batches").createIndex({ batch_id: 1 }),
@@ -130,6 +132,16 @@ async function ensureIndexes(db: Db): Promise<void> {
     db
       .collection("notification_events")
       .createIndex({ type: 1, ref_id: 1, user_id: 1 }, { unique: true }),
+  ]);
+
+  // D39 cleanup: batch / registration codes no longer exist. Idempotent no-ops once done.
+  await Promise.all([
+    db.collection("batches").dropIndex("secret_pass_1").catch(() => {}),
+    db.collection("batches").updateMany(
+      { secret_pass: { $exists: true } },
+      { $unset: { secret_pass: "" } }
+    ),
+    db.collection("app_settings").deleteOne({ _id: "registration_secret_pass" as never }),
   ]);
 }
 
