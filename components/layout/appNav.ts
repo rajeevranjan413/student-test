@@ -96,5 +96,11 @@ export function titleFor(pathname: string): string {
 
 /** Immersive flows (taking a test) hide the bottom nav to avoid mis-taps. */
 export function isImmersive(pathname: string): boolean {
-  return /^\/student\/tests\/[^/]+$/.test(pathname);
+  // The student take-test screen, and the admin create wizards (they carry their
+  // own sticky Back / Next bar, which needs the bottom edge).
+  return (
+    /^\/student\/tests\/[^/]+$/.test(pathname) ||
+    pathname === "/admin/quizzes/new" ||
+    pathname === "/admin/homework/new"
+  );
 }

@@ -1,5 +1,28 @@
 # CHANGELOG
 
+## 2026-12-11 — Simpler, step-by-step test & homework creation
+
+- `/admin/quizzes/new` and `/admin/homework/new` are now the same **3-step wizard**:
+  Details → Questions (or Files) → Review & publish, in plain language ("Which batches
+  take this test?", "When does it open?", "Marks cut for a wrong answer").
+- Homework starts by choosing **what kind** (Questions vs Notes/worksheet) as two cards.
+- Shared `components/admin/create/QuestionBuilder`: "Make questions from a photo" or
+  "Write a question"; AI drafts go to **Check these** (Keep / Edit / Remove / Keep all),
+  with an "X of Y questions ready" progress line. Homework AI questions are now reviewed
+  too (previously added unchecked).
+- Shared `CreateWizard` parts: compact "Step n of 3" header on phones, sticky
+  Back/Next bar (bottom nav hidden on these screens), Publish-now vs Save-as-draft cards.
+
+## 2026-12-11 — New brand logo for the student & teacher panels
+
+- `components/layout/NCLogo.tsx`: new `NCMark` emblem (blue→indigo gradient badge,
+  "N" monogram whose right stroke rises into a gold arrow — the "Only aim" motto),
+  drawn as SVG paths (no font dependency). New `NCLogo` lockup = emblem + "Neeraj /
+  COMPETITIVE CLASSES" wordmark + an Admin / Student pill (≥sm); it links home.
+- Regenerated `app/icon.svg`, `public/icon-192.png`, `public/icon-512.png`; added
+  `public/icon-maskable-512.png` (full-bleed, safe-zone glyph) and
+  `public/apple-touch-icon.png`. Manifest/theme colour now the brand blue `#2563eb`.
+
 ## 2026-12-11 — Student registration: email OTP + admin approval; batch codes removed (F19 / D39)
 
 **Changed**

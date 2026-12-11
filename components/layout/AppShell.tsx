@@ -97,9 +97,21 @@ export function AppBar() {
             <ArrowLeft className="h-6 w-6" />
           </button>
         ) : (
-          <span className="flex h-11 w-11 items-center justify-center text-primary">
-            <NCLogo className="h-7 w-7" />
-          </span>
+          <Link
+            href={homeFor(pathname)}
+            aria-label="Home"
+            className="tap flex min-w-0 items-center rounded-xl px-1.5 py-1 hover:bg-muted"
+          >
+            <NCLogo
+              label={
+                pathname.startsWith("/admin")
+                  ? "Admin"
+                  : pathname.startsWith("/student")
+                    ? "Student"
+                    : undefined
+              }
+            />
+          </Link>
         )}
 
         {/* Spacer — the changing page title was intentionally removed; the

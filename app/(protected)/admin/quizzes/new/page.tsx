@@ -2,385 +2,283 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { UploadFile } from "antd";
 import {
   App,
-  Button,
   Card,
   Col,
   Collapse,
   DatePicker,
-  Divider,
-  Empty,
+  Descriptions,
   Form,
   Input,
   InputNumber,
-  Progress,
   Row,
   Select,
-  Space,
-  Spin,
-  Steps,
-  Tag,
   Typography,
-  Upload,
 } from "antd";
-import {
-  InboxOutlined,
-  CheckOutlined,
-  CloseOutlined,
-  EditOutlined,
-  PlusOutlined,
-  ThunderboltOutlined,
-} from "@ant-design/icons";
-import { DIFFICULTY_COLORS } from "@/utils/constants";
+import type { Dayjs } from "dayjs";
+import { CheckOutlined } from "@ant-design/icons";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { formatBatchTiming } from "@/utils/batch";
-import { QuestionEditorModal } from "@/components/admin/QuestionEditorModal";
-import { QuestionContent } from "@/components/QuestionContent";
+import {
+  PublishChoice,
+  WizardFooter,
+  WizardHeader,
+  type PublishMode,
+  type WizardStep,
+} from "@/components/admin/create/CreateWizard";
+import {
+  QuestionBuilder,
+  toQuestionPayload,
+  type BuilderQuestion,
+} from "@/components/admin/create/QuestionBuilder";
 
-const { Title, Text, Paragraph } = Typography;
-const { TextArea } = Input;
+const { Text } = Typography;
 
-type Option = { key: string; text: string };
-type GQ = {
-  uid: string;
-  text: string;
-  options: Option[];
-  correctOptionKey: string;
-  explanation?: string;
-  difficulty?: string;
-};
+type Batch = { id: string; name: string; start_time: string | null; end_time: string | null };
 
-type Setup = {
+type DetailsForm = {
   title: string;
   batchIds: string[];
-  scheduledAt: string; // ISO
+  scheduledAt: Dayjs;
   durationMinutes: number;
   totalQuestions: number;
   marksPerQuestion: number;
   negativeMarking: number;
-  passingMarks?: number;
+  passingMarks?: number | null;
 };
 
-const OPTION_KEYS = ["A", "B", "C", "D"];
-let counter = 0;
-const nextUid = () => `q_${Date.now()}_${counter++}`;
+const STEPS: WizardStep[] = [
+  { title: "Details", hint: "Name, batches and timing" },
+  { title: "Questions", hint: "From a photo or written by you" },
+  { title: "Review & publish", hint: "Check and send to students" },
+];
 
+const DETAIL_FIELDS = ["title", "batchIds", "scheduledAt", "durationMinutes", "totalQuestions"];
+
+/** Create a test (F3) — a 3-step wizard: Details → Questions → Review & publish. */
 export default function NewTestWizard() {
   const router = useRouter();
   const { message, modal } = App.useApp();
+  const [form] = Form.useForm<DetailsForm>();
 
   const [step, setStep] = useState(0);
-  const [batches, setBatches] = useState<{ id: string; name: string; start_time: string | null; end_time: string | null }[]>([]);
-  const [setupForm] = Form.useForm();
-  const [setup, setSetup] = useState<Setup | null>(null);
+  const [batches, setBatches] = useState<Batch[]>([]);
+  const [ready, setReady] = useState<BuilderQuestion[]>([]);
+  const [pending, setPending] = useState<BuilderQuestion[]>([]);
+  const [mode, setMode] = useState<PublishMode>("published");
+  const [saving, setSaving] = useState(false);
 
-  // Step 2 (generate) state
-  const [fileList, setFileList] = useState<UploadFile[]>([]);
-  const [roundCount, setRoundCount] = useState(5);
-  const [extraPrompt, setExtraPrompt] = useState("");
-  const [generating, setGenerating] = useState(false);
+  const values = Form.useWatch([], form) as Partial<DetailsForm> | undefined;
 
-  // Step 3 (review) state
-  const [candidates, setCandidates] = useState<GQ[]>([]);
-  const [approved, setApproved] = useState<GQ[]>([]);
-  const [editing, setEditing] = useState<GQ | null>(null);
-  // Distinguishes editing an existing candidate from adding a brand-new manual one.
-  const [editingIsNew, setEditingIsNew] = useState(false);
-
-  const [publishing, setPublishing] = useState(false);
-
-  // Load the teacher's batches for the setup step.
   useEffect(() => {
     (async () => {
       try {
         const res = await fetch("/api/batches");
-        if (res.ok) setBatches(await res.json());
+        if (!res.ok) return;
+        const data: Batch[] = await res.json();
+        setBatches(data);
+        // Prefill the batch when arriving from a batch's test list (D29).
+        const preset = new URLSearchParams(window.location.search).get("batch");
+        if (preset && data.some((b) => b.id === preset)) form.setFieldValue("batchIds", [preset]);
       } catch {
-        /* handled by empty state */
+        /* empty state handles it */
       }
     })();
-  }, []);
+  }, [form]);
 
-  const required = setup?.totalQuestions ?? 0;
-  const approvedEnough = approved.length >= required && required > 0;
-
-  // ----- Step 1: setup -----
-  const handleSetupNext = async () => {
-    try {
-      const v = await setupForm.validateFields();
-      setSetup({
-        title: v.title.trim(),
-        batchIds: v.batchIds,
-        scheduledAt: v.scheduledAt.toISOString(),
-        durationMinutes: v.durationMinutes,
-        totalQuestions: v.totalQuestions,
-        marksPerQuestion: v.marksPerQuestion ?? 1,
-        negativeMarking: v.negativeMarking ?? 0,
-        passingMarks: v.passingMarks,
-      });
-      setRoundCount(v.totalQuestions);
-      setStep(1);
-    } catch {
-      /* antd shows field errors */
-    }
+  const goTo = (n: number) => {
+    setStep(n);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  // ----- Step 2: generate -----
-  const handleGenerate = async () => {
-    if (fileList.length === 0) {
-      message.warning("Upload at least one image first.");
-      return;
-    }
-    setGenerating(true);
-    try {
-      const fd = new FormData();
-      fileList.forEach((f) => {
-        const file = (f.originFileObj ?? f) as File;
-        fd.append("images", file);
-      });
-      fd.append("count", String(roundCount));
-      fd.append("extraPrompt", extraPrompt);
+  const totalMarks =
+    (values?.totalQuestions ?? 0) * (values?.marksPerQuestion ?? 1);
 
-      const res = await fetch("/api/generate", { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Generation failed");
-
-      const incoming: GQ[] = (data.questions ?? []).map(
-        (q: Omit<GQ, "uid">) => ({ ...q, uid: nextUid() })
-      );
-      if (incoming.length === 0) {
-        message.warning("No questions came back. Try again or adjust the prompt.");
-      } else {
-        // Append to any still-unreviewed candidates so approved work is never lost.
-        setCandidates((prev) => [...prev, ...incoming]);
-        message.success(`Generated ${incoming.length} question(s) to review.`);
-        setStep(2);
+  const next = async () => {
+    if (step === 0) {
+      try {
+        await form.validateFields(DETAIL_FIELDS);
+        goTo(1);
+      } catch {
+        /* field errors shown inline */
       }
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : "Generation failed");
-    } finally {
-      setGenerating(false);
-    }
-  };
-
-  // ----- Step 3: review -----
-  const approve = (q: GQ) => {
-    setApproved((prev) => [...prev, q]);
-    setCandidates((prev) => prev.filter((c) => c.uid !== q.uid));
-  };
-  const reject = (uid: string) =>
-    setCandidates((prev) => prev.filter((c) => c.uid !== uid));
-  const removeApproved = (uid: string) =>
-    setApproved((prev) => prev.filter((c) => c.uid !== uid));
-
-  // Open the question editor with a blank MCQ so a teacher can author one by hand.
-  const blankQuestion = (): GQ => ({
-    uid: nextUid(),
-    text: "",
-    options: OPTION_KEYS.map((k) => ({ key: k, text: "" })),
-    correctOptionKey: "A",
-    explanation: "",
-  });
-  const startManualAdd = () => {
-    setEditingIsNew(true);
-    setEditing(blankQuestion());
-  };
-  const startEdit = (q: GQ) => {
-    setEditingIsNew(false);
-    setEditing(q);
-  };
-  const closeEditor = () => {
-    setEditing(null);
-    setEditingIsNew(false);
-  };
-
-  const saveEdit = (edited: GQ) => {
-    if (editingIsNew) {
-      // The teacher authored this one, so it's auto-approved (no review queue).
-      setApproved((prev) => [...prev, edited]);
-      setStep(2);
-    } else {
-      setCandidates((prev) => prev.map((c) => (c.uid === edited.uid ? edited : c)));
-    }
-    closeEditor();
-  };
-
-  const goToConfirm = () => {
-    if (approved.length === 0) {
-      message.warning("Approve at least one question first.");
       return;
     }
-    if (!approvedEnough) {
-      modal.confirm({
-        title: "Publish with fewer questions?",
-        content: `You have approved ${approved.length} of ${required} required questions. Continue anyway?`,
-        okText: "Continue",
-        onOk: () => setStep(3),
-      });
-    } else {
-      setStep(3);
+    if (step === 1) {
+      const target = form.getFieldValue("totalQuestions") as number;
+      if (ready.length === 0) {
+        message.warning("Add at least one question first.");
+        return;
+      }
+      const notes: string[] = [];
+      if (pending.length) notes.push(`${pending.length} AI question(s) are still unchecked and won't be included.`);
+      if (ready.length < target) notes.push(`You have ${ready.length} of the ${target} questions you planned.`);
+      if (notes.length)
+        modal.confirm({
+          title: "Continue anyway?",
+          content: notes.join(" "),
+          okText: "Continue",
+          cancelText: "Keep editing",
+          onOk: () => goTo(2),
+        });
+      else goTo(2);
+      return;
     }
+    await save();
   };
 
-  // ----- Step 4: publish -----
-  const publish = async (asDraft = false) => {
-    if (!setup) return;
-    setPublishing(true);
+  const save = async () => {
+    const v = form.getFieldsValue(true) as DetailsForm;
+    setSaving(true);
     try {
       const res = await fetch("/api/tests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: setup.title,
-          batchIds: setup.batchIds,
-          scheduledAt: setup.scheduledAt,
-          durationMinutes: setup.durationMinutes,
-          totalQuestions: setup.totalQuestions,
-          marksPerQuestion: setup.marksPerQuestion,
-          negativeMarking: setup.negativeMarking,
-          passingMarks: setup.passingMarks,
-          status: asDraft ? "draft" : "published",
-          questions: approved.map((q) => ({
-            text: q.text,
-            options: q.options,
-            correctOptionKey: q.correctOptionKey,
-            explanation: q.explanation,
-            difficulty: q.difficulty,
-          })),
+          title: v.title.trim(),
+          batchIds: v.batchIds,
+          scheduledAt: v.scheduledAt.toISOString(),
+          durationMinutes: v.durationMinutes,
+          totalQuestions: v.totalQuestions,
+          marksPerQuestion: v.marksPerQuestion ?? 1,
+          negativeMarking: v.negativeMarking ?? 0,
+          passingMarks: v.passingMarks ?? null,
+          status: mode,
+          questions: ready.map(toQuestionPayload),
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to save test");
+      if (!res.ok) throw new Error(data.error || "Failed to save the test");
       const n = data.count ?? 1;
-      const suffix = n > 1 ? ` to ${n} batches` : "";
-      message.success(
-        asDraft ? `Saved as draft${suffix}.` : `Test published${suffix}!`
-      );
+      const suffix = n > 1 ? ` for ${n} batches` : "";
+      message.success(mode === "draft" ? `Draft saved${suffix}.` : `Test published${suffix}!`);
       router.push("/admin/quizzes");
       router.refresh();
     } catch (err) {
-      message.error(err instanceof Error ? err.message : "Failed to save test");
+      message.error(err instanceof Error ? err.message : "Failed to save the test");
     } finally {
-      setPublishing(false);
+      setSaving(false);
     }
   };
 
-  const batchNames = useMemo(() => {
-    if (!setup?.batchIds?.length) return "—";
-    const names = setup.batchIds
-      .map((id) => batches.find((b) => b.id === id)?.name)
-      .filter(Boolean);
-    return names.length ? names.join(", ") : "—";
-  }, [batches, setup]);
+  const batchOptions = useMemo(
+    () =>
+      batches.map((b) => {
+        const timing = formatBatchTiming(b.start_time, b.end_time);
+        return { value: b.id, label: `${b.name}${timing ? ` (${timing})` : ""}` };
+      }),
+    [batches]
+  );
+  const chosenBatches = (values?.batchIds ?? [])
+    .map((id) => batches.find((b) => b.id === id)?.name)
+    .filter(Boolean)
+    .join(", ");
+
+  const target = values?.totalQuestions ?? 0;
 
   return (
-    <PageContainer max={920}>
-      <Title level={3}>Create AI Test</Title>
-      <Steps
-        current={step}
-        style={{ margin: "24px 0 32px" }}
-        items={[
-          { title: "Setup" },
-          { title: "Generate" },
-          { title: "Review" },
-          { title: "Publish" },
-        ]}
-      />
+    <PageContainer max={880}>
+      <WizardHeader title="Create a test" steps={STEPS} current={step} />
 
-      {/* STEP 1 — SETUP */}
-      {step === 0 && (
-        <Card>
-          <Form
-            form={setupForm}
-            layout="vertical"
-            initialValues={{
-              durationMinutes: 30,
-              totalQuestions: 10,
-              marksPerQuestion: 1,
-              negativeMarking: 0,
-            }}
-          >
+      <Form
+        form={form}
+        layout="vertical"
+        requiredMark={false}
+        initialValues={{ durationMinutes: 30, totalQuestions: 10, marksPerQuestion: 1, negativeMarking: 0 }}
+      >
+        {/* STEP 1 — DETAILS */}
+        <div style={{ display: step === 0 ? undefined : "none" }}>
+          <Card>
             <Form.Item
               name="title"
-              label="Test title"
-              rules={[{ required: true, message: "Enter a test title" }]}
+              label="Test name"
+              rules={[{ required: true, whitespace: true, message: "Give the test a name" }]}
             >
-              <Input placeholder="e.g. Newton's Laws — Weekly Test" />
+              <Input size="large" placeholder="e.g. Newton's Laws — Weekly Test" />
             </Form.Item>
 
             <Form.Item
               name="batchIds"
-              label="Batches"
-              rules={[{ required: true, message: "Select at least one batch" }]}
-              tooltip="Pick one or more batches — a separate test is created for each."
+              label="Which batches take this test?"
+              extra="Pick one or more. Each batch gets its own copy of the test."
+              rules={[{ required: true, message: "Choose at least one batch" }]}
             >
               <Select
                 mode="multiple"
+                size="large"
                 allowClear
-                placeholder={batches.length ? "Select one or more batches" : "No batches yet"}
-                options={batches.map((b) => {
-                  const timing = formatBatchTiming(b.start_time, b.end_time);
-                  return {
-                    value: b.id,
-                    label: `${b.name}${timing ? ` (${timing})` : ""}`,
-                  };
-                })}
-                notFoundContent="Create a batch first"
+                placeholder={batches.length ? "Choose batches" : "No batches yet — create one first"}
+                options={batchOptions}
+                optionFilterProp="label"
               />
             </Form.Item>
 
             <Row gutter={16}>
-              <Col xs={24} sm={8}>
+              <Col xs={24} md={12}>
                 <Form.Item
                   name="scheduledAt"
-                  label="Scheduled date & time"
-                  rules={[{ required: true, message: "Pick a date & time" }]}
+                  label="When does it open?"
+                  extra="Students can start any time after this."
+                  rules={[{ required: true, message: "Pick a date and time" }]}
                 >
-                  <DatePicker showTime format="YYYY-MM-DD HH:mm" style={{ width: "100%" }} />
+                  <DatePicker
+                    size="large"
+                    showTime={{ format: "hh:mm A", use12Hours: true }}
+                    format="DD MMM YYYY, hh:mm A"
+                    inputReadOnly
+                    style={{ width: "100%" }}
+                  />
                 </Form.Item>
               </Col>
-              <Col xs={12} sm={8}>
+              <Col xs={12} md={6}>
                 <Form.Item
                   name="durationMinutes"
-                  label="Duration (minutes)"
+                  label="Time limit"
                   rules={[{ required: true, message: "Required" }]}
                 >
-                  <InputNumber min={1} max={600} style={{ width: "100%" }} />
+                  <InputNumber size="large" min={1} max={600} addonAfter="min" style={{ width: "100%" }} />
                 </Form.Item>
               </Col>
-              <Col xs={12} sm={8}>
+              <Col xs={12} md={6}>
                 <Form.Item
                   name="totalQuestions"
-                  label="Total required questions"
+                  label="Questions"
                   rules={[{ required: true, message: "Required" }]}
                 >
-                  <InputNumber min={1} max={200} style={{ width: "100%" }} />
+                  <InputNumber size="large" min={1} max={200} style={{ width: "100%" }} />
                 </Form.Item>
               </Col>
             </Row>
 
             <Collapse
-              ghost
+              size="small"
               items={[
                 {
-                  key: "adv",
-                  label: "Advanced — marks scheme (optional)",
+                  key: "marks",
+                  label: (
+                    <span>
+                      Marking <Text type="secondary">(optional) · total {totalMarks} marks</Text>
+                    </span>
+                  ),
                   children: (
                     <Row gutter={16}>
-                      <Col xs={8}>
-                        <Form.Item name="marksPerQuestion" label="Marks / question">
+                      <Col xs={24} sm={8}>
+                        <Form.Item name="marksPerQuestion" label="Marks for a correct answer">
                           <InputNumber min={0} style={{ width: "100%" }} />
                         </Form.Item>
                       </Col>
-                      <Col xs={8}>
-                        <Form.Item name="negativeMarking" label="Negative marking">
+                      <Col xs={24} sm={8}>
+                        <Form.Item
+                          name="negativeMarking"
+                          label="Marks cut for a wrong answer"
+                          extra="0 = no negative marking"
+                        >
                           <InputNumber min={0} step={0.25} style={{ width: "100%" }} />
                         </Form.Item>
                       </Col>
-                      <Col xs={8}>
-                        <Form.Item name="passingMarks" label="Passing marks">
+                      <Col xs={24} sm={8}>
+                        <Form.Item name="passingMarks" label="Pass marks (optional)">
                           <InputNumber min={0} style={{ width: "100%" }} />
                         </Form.Item>
                       </Col>
@@ -389,293 +287,64 @@ export default function NewTestWizard() {
                 },
               ]}
             />
-
-            <div style={{ textAlign: "right" }}>
-              <Button type="primary" onClick={handleSetupNext}>
-                Next: Generate questions
-              </Button>
-            </div>
-          </Form>
-        </Card>
-      )}
-
-      {/* STEP 2 — GENERATE */}
-      {step === 1 && (
-        <Card>
-          <Paragraph type="secondary">
-            Upload a photo of handwritten notes or a book page. The AI reads it and
-            drafts questions for you to review.
-          </Paragraph>
-          <Upload.Dragger
-            multiple
-            accept="image/*"
-            listType="picture"
-            fileList={fileList}
-            beforeUpload={() => false /* prevent auto-upload; we send them ourselves */}
-            onChange={({ fileList: fl }) => setFileList(fl)}
-          >
-            <p className="ant-upload-drag-icon">
-              <InboxOutlined />
-            </p>
-            <p className="ant-upload-text">Click or drag image(s) here</p>
-            <p className="ant-upload-hint">Handwritten notes or printed book pages</p>
-          </Upload.Dragger>
-
-          <Row gutter={16} style={{ marginTop: 16 }}>
-            <Col xs={24} sm={8}>
-              <Text>Questions this round</Text>
-              <InputNumber
-                min={1}
-                max={20}
-                value={roundCount}
-                onChange={(v) => setRoundCount(v ?? 1)}
-                style={{ width: "100%", marginTop: 4 }}
-              />
-            </Col>
-            <Col xs={24} sm={16}>
-              <Text>Extra instructions (optional)</Text>
-              <TextArea
-                rows={2}
-                value={extraPrompt}
-                onChange={(e) => setExtraPrompt(e.target.value)}
-                placeholder="e.g. focus on Newton's third law; make them application-based"
-                style={{ marginTop: 4 }}
-              />
-            </Col>
-          </Row>
-
-          <Divider>or</Divider>
-          <div style={{ textAlign: "center" }}>
-            <Button icon={<PlusOutlined />} onClick={startManualAdd}>
-              Add question manually
-            </Button>
-            <Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0 }}>
-              No image needed — type a question and its options yourself.
-            </Paragraph>
-          </div>
-
-          <Divider />
-          <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-            <Button onClick={() => setStep(0)}>Back</Button>
-            <Space wrap>
-              {(approved.length > 0 || candidates.length > 0) && (
-                <Button onClick={() => setStep(2)}>
-                  Review ({approved.length} approved
-                  {candidates.length ? `, ${candidates.length} pending` : ""})
-                </Button>
-              )}
-              <Button
-                type="primary"
-                icon={<ThunderboltOutlined />}
-                loading={generating}
-                onClick={handleGenerate}
-              >
-                Generate
-              </Button>
-            </Space>
-          </div>
-          {generating && (
-            <div style={{ textAlign: "center", marginTop: 24 }}>
-              <Spin tip="Asking the AI…">
-                <div style={{ padding: 24 }} />
-              </Spin>
-            </div>
-          )}
-        </Card>
-      )}
-
-      {/* STEP 3 — REVIEW */}
-      {step === 2 && (
-        <>
-          <Card style={{ marginBottom: 16 }}>
-            <Row align="middle" gutter={[16, 12]} wrap>
-              <Col xs={24} md="auto" flex="auto" style={{ minWidth: 0 }}>
-                <Text strong>
-                  Approved {approved.length} / {required}
-                </Text>
-                <Progress
-                  percent={required ? Math.min(100, (approved.length / required) * 100) : 0}
-                  showInfo={false}
-                />
-              </Col>
-              <Col xs={24} md="auto">
-                <Space wrap>
-                  <Button onClick={() => setStep(1)}>Generate more</Button>
-                  <Button icon={<PlusOutlined />} onClick={startManualAdd}>
-                    Add manually
-                  </Button>
-                  <Button type="primary" onClick={goToConfirm}>
-                    Continue
-                  </Button>
-                </Space>
-              </Col>
-            </Row>
           </Card>
+        </div>
+      </Form>
 
-          <Row gutter={16}>
-            <Col xs={24} md={approved.length ? 14 : 24}>
-              <Title level={5}>To review ({candidates.length})</Title>
-              {candidates.length === 0 ? (
-                <Empty description="Nothing to review — generate or add one">
-                  <Space wrap>
-                    <Button onClick={() => setStep(1)}>Generate more</Button>
-                    <Button icon={<PlusOutlined />} onClick={startManualAdd}>
-                      Add manually
-                    </Button>
-                  </Space>
-                </Empty>
-              ) : (
-                <Space direction="vertical" style={{ width: "100%" }} size="middle">
-                  {candidates.map((q) => (
-                    <Card key={q.uid} size="small">
-                      <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                        <QuestionContent value={q.text} style={{ fontWeight: 600, flex: 1 }} />
-                        {q.difficulty && (
-                          <Tag color={DIFFICULTY_COLORS[q.difficulty] ?? "default"}>
-                            {q.difficulty}
-                          </Tag>
-                        )}
-                      </div>
-                      <Space direction="vertical" size={2} style={{ margin: "8px 0", width: "100%" }}>
-                        {q.options.map((o) => (
-                          <Text
-                            key={o.key}
-                            type={o.key === q.correctOptionKey ? "success" : undefined}
-                            strong={o.key === q.correctOptionKey}
-                          >
-                            {o.key}. {o.text}
-                            {o.key === q.correctOptionKey ? "  ✓" : ""}
-                          </Text>
-                        ))}
-                      </Space>
-                      {q.explanation && (
-                        <div
-                          style={{ marginBottom: 8, color: "var(--muted-foreground)" }}
-                        >
-                          <QuestionContent value={q.explanation} />
-                        </div>
-                      )}
-                      <Space wrap>
-                        <Button
-                          type="primary"
-                          size="small"
-                          icon={<CheckOutlined />}
-                          onClick={() => approve(q)}
-                        >
-                          Approve
-                        </Button>
-                        <Button size="small" icon={<EditOutlined />} onClick={() => startEdit(q)}>
-                          Edit
-                        </Button>
-                        <Button
-                          size="small"
-                          danger
-                          icon={<CloseOutlined />}
-                          onClick={() => reject(q.uid)}
-                        >
-                          Reject
-                        </Button>
-                      </Space>
-                    </Card>
-                  ))}
-                </Space>
-              )}
-            </Col>
+      {/* STEP 2 — QUESTIONS */}
+      {step === 1 && (
+        <QuestionBuilder
+          ready={ready}
+          onReadyChange={setReady}
+          pending={pending}
+          onPendingChange={setPending}
+          target={target}
+          itemNoun="test"
+        />
+      )}
 
-            {approved.length > 0 && (
-              <Col xs={24} md={10}>
-                <Title level={5}>Approved ({approved.length})</Title>
-                <Space direction="vertical" style={{ width: "100%" }} size="small">
-                  {approved.map((q, i) => (
-                    <Card key={q.uid} size="small">
-                      <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                        <div style={{ flex: 1 }}>
-                          <Text>{i + 1}. </Text>
-                          <QuestionContent value={q.text} style={{ display: "inline" }} />
-                        </div>
-                        <Button
-                          size="small"
-                          type="text"
-                          danger
-                          onClick={() => removeApproved(q.uid)}
-                        >
-                          Remove
-                        </Button>
-                      </div>
-                    </Card>
-                  ))}
-                </Space>
-              </Col>
-            )}
-          </Row>
+      {/* STEP 3 — REVIEW & PUBLISH */}
+      {step === 2 && values && (
+        <>
+          <Card title="Summary" style={{ marginBottom: 16 }}>
+            <Descriptions column={{ xs: 1, sm: 2 }} size="small">
+              <Descriptions.Item label="Test">{values.title}</Descriptions.Item>
+              <Descriptions.Item label="Batches">{chosenBatches || "—"}</Descriptions.Item>
+              <Descriptions.Item label="Opens">
+                {values.scheduledAt?.format("DD MMM YYYY, hh:mm A")}
+              </Descriptions.Item>
+              <Descriptions.Item label="Time limit">{values.durationMinutes} min</Descriptions.Item>
+              <Descriptions.Item label="Questions">{ready.length}</Descriptions.Item>
+              <Descriptions.Item label="Marking">
+                +{values.marksPerQuestion ?? 1} correct
+                {values.negativeMarking ? `, −${values.negativeMarking} wrong` : ", no negative"}
+                {values.passingMarks != null ? ` · pass ${values.passingMarks}` : ""}
+              </Descriptions.Item>
+            </Descriptions>
+          </Card>
+          <PublishChoice
+            value={mode}
+            onChange={setMode}
+            publishHint="Students in these batches get notified and can start when it opens."
+          />
         </>
       )}
 
-      {/* STEP 4 — CONFIRM & PUBLISH */}
-      {step === 3 && setup && (
-        <Card>
-          <Title level={5}>Confirm & publish</Title>
-          <Row gutter={[16, 8]}>
-            <Col xs={12}>
-              <Text type="secondary">Title</Text>
-              <div>{setup.title}</div>
-            </Col>
-            <Col xs={12}>
-              <Text type="secondary">
-                {setup.batchIds.length > 1 ? "Batches" : "Batch"}
-              </Text>
-              <div>{batchNames}</div>
-            </Col>
-            <Col xs={12}>
-              <Text type="secondary">Scheduled</Text>
-              <div>{new Date(setup.scheduledAt).toLocaleString()}</div>
-            </Col>
-            <Col xs={12}>
-              <Text type="secondary">Duration</Text>
-              <div>{setup.durationMinutes} min</div>
-            </Col>
-            <Col xs={12}>
-              <Text type="secondary">Questions</Text>
-              <div>
-                {approved.length} approved / {setup.totalQuestions} required
-              </div>
-            </Col>
-            <Col xs={12}>
-              <Text type="secondary">Marks scheme</Text>
-              <div>
-                +{setup.marksPerQuestion} / −{setup.negativeMarking}
-                {setup.passingMarks != null ? `, pass ${setup.passingMarks}` : ""}
-              </div>
-            </Col>
-          </Row>
-
-          <Divider />
-          <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-            <Button onClick={() => setStep(2)}>Back to review</Button>
-            <Space wrap>
-              <Button loading={publishing} onClick={() => publish(true)}>
-                Save as draft
-              </Button>
-              <Button type="primary" loading={publishing} onClick={() => publish(false)}>
-                Publish test
-              </Button>
-            </Space>
-          </div>
-        </Card>
-      )}
-
-      {/* Edit modal — remounted per question (key) so it initialises from props
-          without a prop→state sync effect. */}
-      {editing && (
-        <QuestionEditorModal
-          key={editing.uid}
-          question={editing}
-          isNew={editingIsNew}
-          itemNoun="test"
-          onCancel={closeEditor}
-          onSave={saveEdit}
-        />
-      )}
+      <WizardFooter
+        onBack={step === 0 ? () => router.push("/admin/quizzes") : () => goTo(step - 1)}
+        backLabel={step === 0 ? "Cancel" : "Back"}
+        primaryLabel={
+          step === 0 ? "Next: add questions" : step === 1 ? "Next: review" : mode === "draft" ? "Save draft" : "Publish test"
+        }
+        primaryIcon={step === 2 ? <CheckOutlined /> : undefined}
+        loading={saving}
+        onPrimary={next}
+        status={
+          step === 1
+            ? `${ready.length} of ${target} questions ready${pending.length ? ` · ${pending.length} to check` : ""}`
+            : undefined
+        }
+      />
     </PageContainer>
   );
 }

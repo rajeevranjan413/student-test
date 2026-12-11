@@ -175,17 +175,20 @@ Rationale in `DECISIONS.md D14`.
 
 **Goal:** Turn a photo of notes/book page into approved MCQs + a scheduled test.
 
-**UI:** `/admin/quizzes/new` — antd `Steps`:
-1. **Setup** — title, **one or more batches** (multi-select), `scheduled_at`
-   (date+time), duration, total required questions, optional marks scheme. Selecting
-   N batches **fan-outs** into N independent tests, one per batch (D33).
-2. **Generate** — drag-drop image upload, count-this-round, extra prompt → generate.
-   Also **Add question manually** (opens the question editor with a blank MCQ) so a
-   test can be built with no image at all.
-3. **Review** — candidate `Card`s with **Approve / Reject / Edit**; running
-   `Approved X/Y` progress; "Generate more" appends candidates, keeps approved;
-   **Add question manually** here too (goes straight to the approved list).
-4. **Publish** — summary → **Publish** or **Save as draft**.
+**UI:** `/admin/quizzes/new` — a **3-step wizard** in plain language (2026-12 UX pass;
+same shape as homework, shared parts in `components/admin/create/*`):
+1. **Details** — test name, *who takes it* (one or more batches — N batches **fan out**
+   into N independent tests, D33), *when it opens*, *how long students get*, *how many
+   questions*; an optional **Marking** section (marks per correct answer, marks cut per
+   wrong answer, pass marks) with a live "total marks" line.
+2. **Questions** — one `QuestionBuilder`: two big choices, **Make questions from a
+   photo (AI)** or **Write a question**. AI drafts land in **"Check these"** with
+   **Keep / Edit / Remove** (+ "Keep all"); written questions are ready immediately.
+   A progress line shows "X of Y questions ready". Only ready questions are saved.
+3. **Review & publish** — summary + **Publish now** vs **Save as draft** choice cards
+   with a one-line explanation of each.
+A sticky Back / Next bar sits at the bottom (the mobile bottom nav is hidden on this
+screen); on phones the stepper collapses to "Step n of 3" + a progress bar.
 `/admin/quizzes` is **batch-first** (D29): it first shows a premium grid of **batch
 cards** (name, timing, live **test count**); tapping a batch drills into that batch's
 tests as cards (title, status, schedule, questions) with a breadcrumb/back to the
@@ -796,7 +799,13 @@ supersedes D27's Supabase/Cloudinary).
   questions or attached files) — the **only** place a homework is **viewed/downloaded
   or deleted** (the lists carry no destructive actions). **Create homework** launches
   **`/admin/homework/new`** (batch prefilled when created from inside a batch).
-  **`/admin/homework/new`** is the create screen:
+  **`/admin/homework/new`** is the create screen — a **3-step wizard** matching tests (2026-12 UX
+  pass): **1 Details** (first: *what kind* — "Questions (MCQ)" vs "Notes / worksheet
+  (PDF or image)" as two big cards; then name, batches, optional due date,
+  instructions, optional marking for MCQ) → **2 Questions** (the shared
+  `QuestionBuilder`; AI drafts are reviewed with Keep / Edit / Remove) **or Files**
+  (drag-drop PDFs/images) → **3 Review & publish** (summary + Publish now / Save as
+  draft). Original notes:
   shared header (title, **one or more batches** (multi-select), optional due date,
   description, publish/draft — selecting N batches fan-outs into N homework, D33) then
   **Tabs**: *MCQ questions* (photo → **Generate** with the AI endpoint, plus **Add
