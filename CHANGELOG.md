@@ -1,5 +1,30 @@
 # CHANGELOG
 
+## 2026-12-11 — Database moved to MongoDB Atlas; Supabase removed (F18 / D38)
+
+Production was down: the Supabase project behind `NEXT_PUBLIC_SUPABASE_URL` no longer
+exists (NXDOMAIN). Replaced the data layer with MongoDB Atlas and removed Supabase
+entirely. **No page or API response shape changed.**
+
+**Changed**
+- New `utils/db.ts` (pooled MongoClient, collections, idempotent indexes, optional
+  `MONGODB_DNS_SERVERS` SRV workaround) and `utils/session.ts` (JWT cookie).
+- `utils/auth.ts` guards now read the session cookie and re-load the user (role +
+  `active`) on every request. `middleware.ts` → `proxy.ts` (Next 16 name).
+- Every `app/api/**` route and server helper ported to the native driver; RLS-implied
+  rules made explicit (incl. hiding **archived** tests from `requireStudentTest`).
+- Login/register/logout rewritten (bcrypt). Deactivation = `users.active=false`.
+- `/home` legacy builder retired → redirects to `/admin/quizzes/new`.
+- Removed `@supabase/ssr`, `@supabase/supabase-js`, `supabase` CLI, `utils/supabase/*`,
+  `supabase/` (migrations + config), and stray root copies of `settings.ts`,
+  `storage.ts`, `studyMaterial.ts`.
+- Env: removed `NEXT_PUBLIC_SUPABASE_*` / `SUPABASE_SERVICE_ROLE_KEY`; added
+  `MONGODB_URI`, `MONGODB_DB`, `AUTH_SECRET`, optional `MONGODB_DNS_SERVERS`.
+
+**Verified:** `npx tsc --noEmit`, `npx eslint` (changed files), `npx next build`
+pass; 41-check API end-to-end run against the Atlas cluster passes (test data removed
+afterwards).
+
 ## 2026-09-17 — Redesign: public coaching-center home page (`/` landing)
 
 Presentational only (Tailwind; no API/schema/server change). Replaced the bare

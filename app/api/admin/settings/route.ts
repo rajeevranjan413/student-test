@@ -1,15 +1,11 @@
 // GET/PUT /api/admin/settings — the admin (teacher) reads and writes the runtime
 // app settings (F17): the multi-batch registration code and the student home banners.
 //
-// Teacher-only. Reads/writes use the service-role client (app_settings is RLS
-// teacher-only; the service role is used for consistency with the rest of the app and
-// so banner object cleanup + HEAD checks work). GET returns the current values plus
-// short-lived signed preview URLs for the banners; PUT upserts whichever keys are
-// present in the body.
+// Teacher-only. GET returns the current values plus short-lived signed preview URLs
+// for the banners; PUT upserts whichever keys are present in the body.
 
 import { NextResponse } from "next/server";
 import { AuthError, requireTeacher } from "@/utils/auth";
-import { createAdminClient } from "@/utils/supabase/admin";
 import {
   MAX_BANNERS,
   SETTINGS_BUCKET,
@@ -38,10 +34,9 @@ function bad(message: string, status = 400) {
 export async function GET() {
   try {
     await requireTeacher();
-    const admin = createAdminClient();
 
-    const secret = await getRegistrationSecret(admin);
-    const bannerItems = await getBannerItems(admin);
+    const secret = await getRegistrationSecret();
+    const bannerItems = await getBannerItems();
 
     // Sign a short-lived preview URL per banner (skip any object that has vanished).
     const banners = await Promise.all(
@@ -74,7 +69,6 @@ export async function GET() {
 export async function PUT(request: Request) {
   try {
     const { user } = await requireTeacher();
-    const admin = createAdminClient();
     const body = await request.json().catch(() => ({}));
 
     // --- Registration code ---------------------------------------------------
@@ -82,7 +76,6 @@ export async function PUT(request: Request) {
       const value = body.registrationSecret;
       if (typeof value !== "string") return bad("Registration code must be text.");
       await setSettingValue(
-        admin,
         SETTINGS_KEYS.registrationSecret,
         { value: value.trim() },
         user.id
@@ -116,14 +109,14 @@ export async function PUT(request: Request) {
       }
 
       // Best-effort delete of objects for slides that were removed.
-      const previous = await getBannerItems(admin);
+      const previous = await getBannerItems();
       const keptKeys = new Set(items.map((i) => i.key));
       const orphans = previous
         .filter((p) => !keptKeys.has(p.key))
         .map((p) => ({ provider: "r2" as const, path: p.key }));
       if (orphans.length > 0) await removeObjects(SETTINGS_BUCKET, orphans);
 
-      await setSettingValue(admin, SETTINGS_KEYS.studentBanners, { items }, user.id);
+      await setSettingValue(SETTINGS_KEYS.studentBanners, { items }, user.id);
     }
 
     return NextResponse.json({ ok: true });

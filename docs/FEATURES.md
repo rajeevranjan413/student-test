@@ -4,6 +4,14 @@
 > Code**. This is the doc-first backlog: to change or add a feature, update the
 > relevant entry here (and `ARCHITECTURE.md` / `DATA-MODEL.md` if contracts move)
 > **before** writing code. Status legend: ✅ done · 🟡 partial · 🔴 pending.
+>
+> **Reading the older entries after D38 (MongoDB, Supabase removed):** entries F1–F17
+> were written in the Supabase era. Where they say **service role**, read "server-side
+> code after authorization"; **RLS / policy / column-REVOKE** is now an explicit query
+> filter or projection in the API (see `DATA-MODEL.md → Access control & indexes`);
+> **migrations** are now documented collections + `ensureIndexes()`; `auth.users` +
+> `profiles` are the single `users` collection; `proxy.ts` is `proxy.ts`. The
+> behaviour and API contracts they describe are unchanged — see F18.
 
 Feature index:
 
@@ -26,6 +34,7 @@ Feature index:
 | F15 | Student push notifications (homework · tests · study material) | 🟡 |
 | F16 | Student "what's new" (new/updated badges + alert counts) | ✅ |
 | F17 | Application settings (admin: registration code + student banners) | ✅ |
+| F18 | MongoDB data layer + own session auth (Supabase removed) | ✅ |
 
 ---
 
@@ -42,7 +51,7 @@ selection, or the **center-wide registration code** when more than one is picked
 switcher** in the app header (see D23). *(Tailwind — existing.)*
 
 **Rules:**
-- `middleware.ts` gates `/admin/*` (teacher) and `/student/*` (authed); redirects
+- `proxy.ts` gates `/admin/*` (teacher) and `/student/*` (authed); redirects
   authed users off `/login`/`/signup` **and the `/` landing page** to their home
   page (teacher → `/admin`, student → `/student`), so a signed-in user never sees
   the sign-in / role-chooser screens.
@@ -92,7 +101,7 @@ switcher** in the app header (see D23). *(Tailwind — existing.)*
 - [x] A student in >1 batch sees a **header batch switcher** that filters their
       test dashboard; a student in one batch sees no switcher.
 
-**Code:** `middleware.ts`, `utils/auth.ts`, `app/api/auth/*`,
+**Code:** `proxy.ts`, `utils/auth.ts`, `app/api/auth/*`,
 `app/api/student/batches`, `components/providers/BatchProvider.tsx`,
 `components/layout/AppShell.tsx`, `app/login`
 (chooser + `student/` + `teacher/` subroutes), `app/signup`,
@@ -109,7 +118,7 @@ Logout hardened so one device can switch accounts (teacher ↔ student) — D19:
 route now signs out with `scope:'local'`, swallows revoke errors, and explicitly
 expires the `sb-*-auth-token` cookies (guaranteed signed-out browser, always 200);
 the Sign-out control `router.replace('/login')` + `refresh` instead of a soft push.
-Previously a `signOut()` 500 left cookies intact and `middleware.ts` bounced /login
+Previously a `signOut()` 500 left cookies intact and `proxy.ts` bounced /login
 back to the old dashboard, so the switch was impossible.
 
 ---
@@ -156,7 +165,7 @@ is **edited or archived**, via Edit batch + an Archive `Popconfirm`),
 **Code:** `app/(protected)/admin/batches/**` (list + new + `[id]` detail + `[id]/edit`),
 `app/api/batches/**` (`route.ts` counts, `[id]/route.ts` detail+PUT+archive,
 `[id]/students/route.ts` enroll/remove), `app/api/public/batches`. Reuses
-`contactsById` (`utils/students.ts`) and `createAdminClient` (`utils/supabase/admin.ts`).
+`contactsById` (`utils/students.ts`) and `createAdminClient` (`utils/db.ts`).
 Rationale in `DECISIONS.md D14`.
 
 ---
@@ -246,7 +255,7 @@ MCQ editor as the wizard).
 `app/(protected)/admin/quizzes/[id]/edit/page.tsx`,
 `app/(protected)/admin/quizzes/[id]/page.tsx` (Edit/Delete actions),
 `app/api/tests/route.ts`, `app/api/tests/[id]/route.ts` (GET/PUT/DELETE),
-`supabase/migrations/20260917140000_quiz_archive.sql`,
+(former SQL migration `20260917140000_quiz_archive`, removed in D38 — see `DATA-MODEL.md`),
 `components/providers/AntdProvider.tsx`, `utils/constants.ts`. Shared question editor
 + renderer (D31): `components/admin/QuestionEditorModal.tsx`,
 `components/admin/RichTextInput.tsx`, `components/QuestionContent.tsx`,
@@ -426,7 +435,7 @@ doesn't block the ranking. Expose only public-safe fields (display name + scores
 - [x] No private data exposed (only `full_name` + aggregate scores leave the server).
 
 **Code:** `app/leaderboard/page.tsx`, `GET /api/public/leaderboard` (service role,
-optional `?batch=` filter). Reuses `createAdminClient` (`utils/supabase/admin.ts`)
+optional `?batch=` filter). Reuses `createAdminClient` (`utils/db.ts`)
 and `GET /api/public/batches` for the filter. Rationale in `DECISIONS.md D15`.
 
 ---
@@ -443,7 +452,7 @@ title + meta line, hover lift + chevron; tests use a tinted status pill toned by
 status, batches show student/test counts) instead of the default antd `List`.
 Quick actions to create a batch/test. All data from live APIs; no mock.
 
-**Rules:** teacher-only (already gated by `middleware.ts` + the APIs' `requireTeacher`).
+**Rules:** teacher-only (already gated by `proxy.ts` + the APIs' `requireTeacher`).
 Reuses existing endpoints — no new API. The mock `/teacher` page is **retired**
 (now redirects to `/admin`).
 
@@ -480,8 +489,8 @@ query can't bypass it — above all, so a student's session can't read
 - [x] Take-test, dashboard, wizard, and batch CRUD still work (typecheck / lint /
       build pass; user-scoped reads covered by SELECT policies).
 
-**Code:** `supabase/migrations/20260915140000_enable_rls.sql`,
-`utils/supabase/admin.ts`, `utils/studentTests.ts`,
+**Code:** (former SQL migration `20260915140000_enable_rls`, removed in D38 — see `DATA-MODEL.md`),
+`utils/db.ts`, `utils/studentTests.ts`,
 `app/api/student/tests/[id]/**`. Rationale in `DECISIONS.md D11`.
 
 **Verify against a live DB (needs your own keys):** signed in as a student, hit
@@ -730,10 +739,10 @@ parent's legacy inline file columns are kept but nullable.
       view; the header batch switcher filters it.
 - [x] `tsc --noEmit`, lint (changed files), and `next build` pass.
 
-**Code:** `supabase/migrations/20260917160000_study_materials.sql` (bucket + notes
-table, D24) + `supabase/migrations/20260918120000_study_material_subjects.sql`
+**Code:** (former SQL migration `20260917160000_study_materials`, removed in D38 — see `DATA-MODEL.md`) (bucket + notes
+table, D24) + (former SQL migration `20260918120000_study_material_subjects`, removed in D38 — see `DATA-MODEL.md`)
 (subjects table + RLS + `study_materials.subject_id`) +
-`supabase/migrations/20260921160000_multi_file_uploads.sql` (child file tables +
+(former SQL migration `20260921160000_multi_file_uploads`, removed in D38 — see `DATA-MODEL.md`) (child file tables +
 RLS + backfill, D28), `utils/files.ts` (child-file loaders + per-file download
 resolver),
 `app/api/subjects/route.ts` (GET/POST), `app/api/subjects/[id]/route.ts` (DELETE),
@@ -747,7 +756,7 @@ resolver),
 `app/(protected)/student/study-material/[subjectId]/page.tsx` (notes in a subject),
 `utils/studyMaterial.ts` (shared types + PDF/image constants),
 `utils/storage.ts` (upload/presigned-URL/delete — Cloudflare R2, D34),
-`supabase/migrations/20260918160000_storage_provider.sql` (`storage_provider` column),
+(former SQL migration `20260918160000_storage_provider`, removed in D38 — see `DATA-MODEL.md`) (`storage_provider` column),
 `components/layout/appNav.ts` (Study tab + titles),
 `app/(protected)/student/page.tsx` (F12 card → active). Rationale in
 `DECISIONS.md D24`, `D25`, `D27`.
@@ -854,8 +863,8 @@ supersedes D27's Supabase/Cloudinary).
       header batch switcher filters it.
 - [x] `tsc --noEmit`, lint (changed files), and `next build` pass.
 
-**Code:** `supabase/migrations/20260918140000_homework.sql` (tables + RLS + bucket +
-column revokes) + `supabase/migrations/20260921160000_multi_file_uploads.sql`
+**Code:** (former SQL migration `20260918140000_homework`, removed in D38 — see `DATA-MODEL.md`) (tables + RLS + bucket +
+column revokes) + (former SQL migration `20260921160000_multi_file_uploads`, removed in D38 — see `DATA-MODEL.md`)
 (`homework_files` child table + RLS + backfill, D28), `utils/homework.ts` (shared
 types/constants), `utils/files.ts` (child-file loaders + per-file download resolver),
 `utils/studentHomework.ts` (student gate + scoring + mark-done),
@@ -952,7 +961,7 @@ the toggle's hint.
       is a no-op, toggle hidden).
 - [ ] `tsc --noEmit`, lint (changed files), and `next build` pass.
 
-**Code:** `supabase/migrations/20260921180000_push_notifications.sql`,
+**Code:** (former SQL migration `20260921180000_push_notifications`, removed in D38 — see `DATA-MODEL.md`),
 `utils/push.ts` (VAPID config + `notifyBatchStudents`/`notifyUsers` + dedupe + prune),
 `app/api/push/subscribe/route.ts` (POST/DELETE), `app/api/cron/notify/route.ts` (GET),
 `public/sw.js` (push + notificationclick), `components/pwa/PushToggle.tsx`,
@@ -1009,7 +1018,7 @@ nothing new slips past them.
       batch switcher; the whats-new signal exposes no titles/answers/private data.
 - [x] `tsc --noEmit`, lint (changed files), and `next build` pass.
 
-**Code:** `supabase/migrations/20260921200000_updated_at_tracking.sql`,
+**Code:** (former SQL migration `20260921200000_updated_at_tracking`, removed in D38 — see `DATA-MODEL.md`),
 `utils/whatsNew.ts` (signatures + seen-registry), `app/api/student/whats-new/route.ts`,
 `components/student/NewBadge.tsx`,
 `app/(protected)/student/page.tsx` (home badges),
@@ -1071,13 +1080,49 @@ runtime (no redeploy), starting with the **multi-batch registration code** and t
       shows the configured slides, and reverts to the bundled defaults when none are set.
 - [x] `tsc --noEmit`, lint (changed files), and `next build` pass.
 
-**Code:** `supabase/migrations/20260929130000_app_settings.sql`, `utils/settings.ts`,
+**Code:** (former SQL migration `20260929130000_app_settings`, removed in D38 — see `DATA-MODEL.md`), `utils/settings.ts`,
 `app/api/admin/settings/route.ts` (GET/PUT), `app/api/student/banners/route.ts`,
 `app/api/uploads/sign/route.ts` (+`banner` scope), `utils/uploadClient.ts` (+`banner`
 scope), `app/(protected)/admin/settings/page.tsx`,
 `components/layout/AppShell.tsx` (gear icon), `components/layout/appNav.ts` (title),
 `app/(protected)/student/page.tsx` (banner fetch), `app/api/auth/register/route.ts`
 (uses `getRegistrationSecret`). Rationale in `DECISIONS.md D37`.
+
+---
+
+## F18 — MongoDB data layer + own session auth (Supabase removed)  ✅
+
+**Goal:** production went down because its Supabase project no longer exists. Move
+the database to **MongoDB Atlas** and remove Supabase from the codebase entirely,
+with **no change to any page or API contract** (D38).
+
+**Rules:**
+- Same collections/field names as the old tables; `_id` is a UUID string exposed as
+  `id`, so every JSON response keeps its shape.
+- Auth: bcrypt password hashes in `users`; an httpOnly HS256 JWT session cookie
+  (`AUTH_SECRET`). Guards re-read role + `active` from the DB on every request.
+- No database-side policies: every visibility rule RLS used to add (enrolled batches,
+  published, non-archived, own attempts, teacher-only settings) is an explicit filter,
+  and answer fields are only projected in teacher/grading code.
+- Uniqueness guarantees (single attempt, one enrollment, unique email/code,
+  notification dedupe) are unique indexes created idempotently at startup.
+- The legacy browser-side `/home` builder is retired (redirects to the wizard) since
+  the browser can no longer write to the database.
+
+**Acceptance:**
+- [x] No `@supabase/*` packages, `utils/supabase/*`, `supabase/` folder, or Supabase env vars remain.
+- [x] Teacher bootstrap login, student register (per-batch + multi-batch codes) and login,
+      role doors, logout, and deactivate/delete work against MongoDB.
+- [x] Batches, tests (create/edit/archive), take/autosave/submit/score, results,
+      leaderboard, homework, subjects/notes, settings, what's-new and push subscribe work.
+- [x] Students never receive `correct_answer`/`explanation` before submitting; students
+      get 401/403 on teacher APIs; a second attempt/submission is refused.
+- [x] `tsc --noEmit`, eslint (changed files), `next build` pass; a 41-check API
+      end-to-end run against the Atlas cluster passes.
+
+**Code:** `utils/db.ts`, `utils/session.ts`, `utils/auth.ts`, `proxy.ts`, every
+`app/api/**/route.ts`, `utils/{files,push,settings,students,studentTests,studentHomework}.ts`,
+`app/home/page.tsx`, `.env.example`. Rationale in `DECISIONS.md D38`.
 
 ---
 

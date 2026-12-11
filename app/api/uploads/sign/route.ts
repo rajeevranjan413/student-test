@@ -9,6 +9,7 @@
 
 import { NextResponse } from "next/server";
 import { AuthError, requireTeacher } from "@/utils/auth";
+import { col } from "@/utils/db";
 import {
   ACCEPTED_MIMES,
   MAX_FILE_BYTES,
@@ -36,7 +37,7 @@ function bad(message: string, status = 400) {
 
 export async function POST(request: Request) {
   try {
-    const { supabase, user } = await requireTeacher();
+    const { user } = await requireTeacher();
     const body = await request.json().catch(() => ({}));
     const scope = String(body?.scope ?? "").trim();
     const files: IncomingFile[] = Array.isArray(body?.files) ? body.files : [];
@@ -74,12 +75,10 @@ export async function POST(request: Request) {
     } else if (scope === "study-material") {
       const subjectId = String(body?.subjectId ?? "").trim();
       if (!subjectId) return bad("A subject must be selected.");
-      const { data: subject, error } = await supabase
-        .from("subjects")
-        .select("id, batch_id, teacher_id")
-        .eq("id", subjectId)
-        .maybeSingle();
-      if (error) throw error;
+      const subject = await (await col("subjects")).findOne(
+        { _id: subjectId },
+        { projection: { batch_id: 1, teacher_id: 1 } }
+      );
       if (!subject) return bad("Selected subject was not found.", 404);
       if (subject.teacher_id !== user.id)
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -88,12 +87,10 @@ export async function POST(request: Request) {
     } else {
       const batchId = String(body?.batchId ?? "").trim();
       if (!batchId) return bad("A batch must be selected.");
-      const { data: batch, error } = await supabase
-        .from("batches")
-        .select("id, teacher_id")
-        .eq("id", batchId)
-        .maybeSingle();
-      if (error) throw error;
+      const batch = await (await col("batches")).findOne(
+        { _id: batchId },
+        { projection: { teacher_id: 1 } }
+      );
       if (!batch) return bad("Selected batch was not found.", 404);
       if (batch.teacher_id !== user.id)
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });

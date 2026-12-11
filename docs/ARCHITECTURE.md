@@ -12,11 +12,12 @@
 | Styling | Tailwind CSS v4 (existing pages) + **Ant Design v5** (new admin screens) |
 | Icons | `lucide-react` (Tailwind pages), `@ant-design/icons` (antd pages) |
 | Theming | `next-themes` (class strategy); antd algorithm synced via `AntdProvider` |
-| Auth + DB | Supabase (Postgres) via `@supabase/ssr` (cookie sessions) |
+| DB | **MongoDB Atlas** via the native `mongodb` driver (`utils/db.ts`, server-only) — D38 |
+| Auth | Own email+password auth: bcrypt hashes in `users`, an HS256 **JWT session cookie** (`utils/session.ts`, `jose`, signed with `AUTH_SECRET`) — D38 |
 | Files | **Private Cloudflare R2** (`utils/storage.ts`, S3-compatible): one private bucket holds Study-Material notes (F13, `study-material/` prefix) and file-homework (F14, `homework/` prefix). Accessed server-side only, via short-lived (~60 s) **presigned GET URLs**; each file row records its `storage_provider` (`r2`) (D34, supersedes D27) |
 | AI | Google Gemini via `@google/generative-ai` (server-side only) |
 | PWA | `app/manifest.ts` (`/manifest.webmanifest`) + `public/sw.js` service worker → installable Android app (F11). SW never caches `/api/*`, `/auth`, or cross-origin, so data/sessions stay live. It also carries the **Web Push** `push`/`notificationclick` handlers for student notifications (F15). |
-| Push | **Web Push (VAPID)** via `web-push` (server-only) → notifies students of new homework/tests/study material (F15). Public key `NEXT_PUBLIC_VAPID_PUBLIC_KEY`; private key + `VAPID_SUBJECT` server-only. A `CRON_SECRET`-guarded `/api/cron/notify` (Vercel Cron / pg_cron) fires the "test is live" reminder. No-ops cleanly when unconfigured. |
+| Push | **Web Push (VAPID)** via `web-push` (server-only) → notifies students of new homework/tests/study material (F15). Public key `NEXT_PUBLIC_VAPID_PUBLIC_KEY`; private key + `VAPID_SUBJECT` server-only. A `CRON_SECRET`-guarded `/api/cron/notify` (Vercel Cron or any scheduler) fires the "test is live" reminder. No-ops cleanly when unconfigured. |
 
 ## 2. Layers & data flow
 
@@ -25,9 +26,9 @@ Browser (React / antd / Tailwind)
   │  fetch() same-origin, cookies attached
   ▼
 Next.js Route Handlers (app/api/**)   ← auth + validation + business rules live HERE
-  │  @supabase/ssr server client (user-scoped)  |  service-role client (admin ops)
+  │  getDb() / col()  (utils/db.ts — one pooled MongoClient, server-only)
   ▼
-Supabase Postgres  ← schema in supabase/migrations/**
+MongoDB Atlas  ← collections + indexes documented in docs/DATA-MODEL.md
   ▲
 Gemini (multimodal)  ← only from /api/generate, key never leaves the server
 ```
@@ -36,32 +37,35 @@ Gemini (multimodal)  ← only from /api/generate, key never leaves the server
 attempt, answer secrecy, scoring) is enforced **server-side** in a Route Handler.
 The client is never trusted.
 
-**Two Supabase clients (know which you're holding):**
-- **User-scoped** (`@supabase/ssr`, anon key + the request's cookies) — used by
-  `requireUser`/`requireTeacher`/`requireStudent` and most reads. Runs as the
-  logged-in user and is **subject to RLS** — i.e. it has exactly the power the
-  browser would, so it can never be the thing that keeps a secret from that user.
-- **Service-role** (`utils/supabase/admin.ts`, secret key) — **bypasses RLS** and
-  column grants. Server-only, and only after the caller is authorized. It is the
-  sole reader of answer columns and the sole writer of `quiz_attempts`.
-
-**RLS layer:** RLS is enabled on every table (`supabase/migrations/**`), backing
-the API as defense-in-depth. `questions.correct_answer`/`explanation` are
-column-REVOKEd from the browser JWT, and `quiz_attempts` has no client write
-policy. Full policy map in `DATA-MODEL.md → Row-Level Security`.
+**One DB handle, no database-side policies (D38):** the browser never talks to the
+database — there is no client SDK and no browser-usable key. Every read/write goes
+through a Route Handler that has already authorized the caller, so **the API is the
+only access-control layer**. Consequences every handler must honour:
+- **Visibility filters are explicit.** A student query must itself filter to the
+  student's enrolled batches, `archived_at: null`, and published status (see the
+  shared helpers in `utils/studentTests.ts` / `utils/studentHomework.ts`).
+- **Answer secrecy is by projection.** `correct_answer`/`explanation` are only
+  projected in teacher routes and the grading helpers (`questionDocs(…, withAnswers)`,
+  `loadScorableQuestions`); student payloads use the answer-free projection.
+- **Uniqueness lives in indexes** (`ensureIndexes()` in `utils/db.ts`): single
+  attempt per (quiz, student) and (homework, student), one enrollment per pair,
+  unique email, unique batch `secret_pass`, notification dedupe.
 
 ## 3. Auth & roles
 
 - Roles enum: `('student' | 'teacher')`. **`teacher` == the spec's `admin`.**
-- Session: Supabase cookies. `middleware.ts` gates `/admin/*` (teacher only) and
+- Session: the `ncc_session` httpOnly cookie (HS256 JWT: user id + role, 30 days).
+  `proxy.ts` (Next 16's renamed middleware) verifies it — no DB call — and gates `/admin/*` (teacher only) and
   `/student/*` (any authed user), and bounces authed users away from `/login`/`/signup`
   **and the `/` landing page** to their home page (teacher → `/admin`, student → `/student`).
-- Server guards: `utils/auth.ts` → `getSupabaseServer()`, `getAuthedUser()`,
-  `requireUser()`, `requireTeacher()`, `requireStudent()` (throw `AuthError`
-  carrying an HTTP status).
+- Server guards: `utils/auth.ts` → `getAuthedUser()`, `requireUser()`,
+  `requireTeacher()`, `requireStudent()` (throw `AuthError` carrying an HTTP
+  status). They re-load the user from `users` on **every** request, so a role change,
+  deactivation (`active=false`) or deletion takes effect immediately; a dead session's
+  cookie is cleared.
 - The single teacher account is bootstrapped from `TEACHER_EMAIL`/`TEACHER_PASSWORD`
   on first login (`app/api/auth/login`). Students self-register by selecting **one or
-  more** batches (`app/api/auth/register`, service-role); the required enrollment code
+  more** batches (`app/api/auth/register`); the required enrollment code
   depends on the selection — **one batch** uses **that batch's** own `secret_pass`,
   while **multiple batches** require the center-wide multi-batch code — the
   `registration_secret_pass` **app setting** (admin-editable, F17) when set, else the
@@ -93,7 +97,7 @@ policy. Full policy map in `DATA-MODEL.md → Row-Level Security`.
 | `/student/study-material` | `(protected)` | student | done (antd) — subject folder grid; `/student/study-material/[subjectId]` lists a subject's notes (F13) |
 | `/admin/settings` | `(protected)` | teacher | done (antd) — app settings: registration code + student banners (F17) |
 | `/teacher` | `(protected)` | teacher | retired mock → redirects to `/admin` |
-| `/home` | — | teacher | legacy AI builder (superseded by wizard) |
+| `/home` | — | teacher | retired legacy AI builder → redirects to `/admin/quizzes/new` (D38) |
 | `/leaderboard` | — | public | done (antd) — ranked, batch filter |
 
 ### API (all under `app/api/`)
@@ -102,15 +106,15 @@ policy. Full policy map in `DATA-MODEL.md → Row-Level Security`.
 | `/auth/login`, `/auth/logout`, `/auth/register` | POST | mixed | session lifecycle |
 | `/batches` | GET, POST | teacher | list active (+ student/test counts) / create |
 | `/batches/[id]` | GET, PUT, DELETE | teacher | detail (batch + students + available + tests) / update / **archive** |
-| `/batches/[id]/students` | POST, DELETE | teacher | enroll / remove a student (service role; batch-owner checked) |
+| `/batches/[id]/students` | POST, DELETE | teacher | enroll / remove a student (batch-owner checked) |
 | `/public/batches` | GET | none | signup dropdown, public-safe fields only |
-| `/public/leaderboard` | GET | none | ranked students (service role); optional `?batch=` |
+| `/public/leaderboard` | GET | none | ranked students (public-safe fields only); optional `?batch=` |
 | `/generate` | POST | teacher | image(s)+params → validated MCQs (Gemini) |
 | `/tests` | GET, POST | teacher | list teacher's live (non-archived) tests / create test + questions |
-| `/tests/[id]` | GET, PUT, DELETE | teacher | full test + questions (answers via service role) / update settings + questions / **delete or archive** |
+| `/tests/[id]` | GET, PUT, DELETE | teacher | full test + questions (with answers) / update settings + questions / **delete or archive** |
 | `/tests/[id]/results` | GET | teacher | per-enrolled-student late/missed report + roll-up |
 | `/students` | GET | teacher | roster: profile + contact + batches + activity + account status |
-| `/students/[id]` | GET, PATCH, DELETE | teacher | student detail (profile + batches + history) / activate-deactivate account (ban) / delete account (cascades) |
+| `/students/[id]` | GET, PATCH, DELETE | teacher | student detail (profile + batches + history) / activate-deactivate account (`users.active`) / delete account (and its enrollments, attempts, push subs) |
 | `/student/batches` | GET | student | the student's enrolled batches (powers the header batch switcher) |
 | `/student/tests` | GET | student | dashboard: enrolled tests + phase + attempt state |
 | `/student/tests/[id]` | GET, PATCH | student | take-page bootstrap + answer autosave |
@@ -120,7 +124,7 @@ policy. Full policy map in `DATA-MODEL.md → Row-Level Security`.
 | `/uploads/sign` | POST | teacher | mint presigned R2 **PUT** URLs for direct browser uploads (study-material / homework, up to 2 GB; D36; also the `banner` scope for F17 settings images) |
 | `/admin/settings` | GET, PUT | teacher | read/write app settings — registration code + student banners (F17) |
 | `/student/banners` | GET | any user | student home carousel slides: signed R2 URLs from the setting, else bundled defaults (F17) |
-| `/homework/[id]` | GET, DELETE | teacher | full homework (MCQ answers via service role) / delete or **archive** |
+| `/homework/[id]` | GET, DELETE | teacher | full homework (with MCQ answers) / delete or **archive** |
 | `/homework/[id]/download` | GET | teacher **or** enrolled student | authorize, then return a short-lived signed URL for a `file` homework (`?mode=view\|download`) |
 | `/student/homework` | GET | student | published homework in enrolled batches + own attempt (opt. `?batch=`) |
 | `/student/homework/[id]` | GET | student | homework body (MCQ without answers) + attempt + graded review |
@@ -167,30 +171,30 @@ progress; seed data + live verification remain.
   `scroll={{ x: "max-content" }}` so they scroll (not overflow) on phones.
 - **Do** keep the top nav role-aware: `components/layout/Header.tsx` derives its
   links from the current path (admin vs student vs minimal on `/`); the server still
-  enforces access in `middleware.ts`.
-- **Do** keep migrations additive & idempotent (`IF NOT EXISTS` / `DO` blocks);
-  never rename/drop columns other code reads. Version the API JSON only on an
+  enforces access in `proxy.ts` + the API guards.
+- **Do** keep schema changes additive: add fields with a default/`null` for old
+  documents, add indexes in `ensureIndexes()` (idempotent), never rename/drop fields
+  other code reads. Version the API JSON only on an
   unavoidable breaking change.
 - **Do** soft-delete (archive) anything with results/history.
 - **Never** log or commit secrets; read all keys from env (`.env.example` lists them).
 - **Verify** every change with `npx tsc --noEmit`, `npx eslint <changed files>`,
-  and `npx next build`. (No `.env` in-repo → live e2e needs your own keys.)
+  and `npx next build`. (No `.env` in-repo → live e2e needs your own `MONGODB_URI` etc.)
 
 ## 7. Key files
 
 ```
+utils/db.ts              MongoDB client, collections, indexes, id/time helpers (server-only)
+utils/session.ts         session JWT sign/verify + cookie options (also used by proxy.ts)
 utils/auth.ts            server auth guards (requireTeacher / requireUser)
 utils/constants.ts       EXAM_LEVELS, LATE_GRACE_MINUTES, difficulty colors
-utils/supabase/*         browser / server / middleware clients (user-scoped, RLS)
-utils/supabase/admin.ts  service-role client (server-only, bypasses RLS)
 utils/storage.ts         private file store on Cloudflare R2 — upload/signedUrl/remove (D34)
 utils/test.ts            pure timing/scoring + deriveOutcome (shared by reporting)
-utils/students.ts        server-only email/phone lookup from auth.users (teacher)
+utils/students.ts        server-only email/phone/active lookup from `users` (teacher)
 components/providers/    ThemeProvider (next-themes), AntdProvider (antd SSR+theme)
 components/layout/       Header (role-aware top nav), PageContainer (shared shell), ThemeToggle
 app/globals.css          design tokens (light+dark) → Tailwind @theme mappings
-middleware.ts            route gating by role
-supabase/migrations/*    schema (source of truth for DB)
+proxy.ts                 route gating by role (session cookie only)
 docs/DATA-MODEL.md       full schema reference
 docs/FEATURES.md         per-feature spec + status
 public/org/*             raw Neeraj Competitive Classes photos/video (source assets)

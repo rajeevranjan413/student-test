@@ -8,7 +8,7 @@ import {
   loadScorableQuestions,
   requireStudentTest,
 } from "@/utils/studentTests";
-import { createAdminClient } from "@/utils/supabase/admin";
+import { col } from "@/utils/db";
 import {
   computePhase,
   computeTiming,
@@ -52,9 +52,9 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await requireStudent();
+    const { user } = await requireStudent();
     const { id } = await params;
-    const test = await requireStudentTest(supabase, user.id, id);
+    const test = await requireStudentTest(user.id, id);
 
     if (!test.scheduled_at)
       return NextResponse.json({
@@ -66,7 +66,7 @@ export async function GET(
     const timing = computeTiming(test.scheduled_at, test.duration_minutes);
     const now = Date.now();
     const phase = computePhase(timing, now, test.status);
-    const attempt = await loadAttempt(supabase, id, user.id);
+    const attempt = await loadAttempt(id, user.id);
 
     // --- In-progress attempt ---
     if (attempt?.status === "in_progress" && attempt.started_at) {
@@ -99,7 +99,7 @@ export async function GET(
         });
       }
 
-      const questions = await loadPublicQuestions(supabase, id);
+      const questions = await loadPublicQuestions(id);
       return NextResponse.json({
         meta: meta(test, questions.length),
         phase,
@@ -133,13 +133,10 @@ export async function GET(
     }
 
     // --- No attempt yet: pre-start screen. `missed` only once the teacher closed it ---
-    const { count } = await supabase
-      .from("questions")
-      .select("id", { count: "exact", head: true })
-      .eq("quiz_id", id);
+    const count = await (await col("questions")).countDocuments({ quiz_id: id });
 
     return NextResponse.json({
-      meta: meta(test, count ?? 0),
+      meta: meta(test, count),
       phase,
       state: (phase === "closed" ? "missed" : "not_started") as StudentTestState,
     });
@@ -156,13 +153,13 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await requireStudent();
+    const { user } = await requireStudent();
     const { id } = await params;
-    const test = await requireStudentTest(supabase, user.id, id);
+    const test = await requireStudentTest(user.id, id);
     const body = (await request.json()) as { answers?: Answer[] };
     const answers = Array.isArray(body.answers) ? body.answers : [];
 
-    const attempt = await loadAttempt(supabase, id, user.id);
+    const attempt = await loadAttempt(id, user.id);
     if (!attempt || attempt.status !== "in_progress" || !attempt.started_at)
       return NextResponse.json(
         { error: "No in-progress attempt to save." },
@@ -184,14 +181,10 @@ export async function PATCH(
         optionKey: a.optionKey == null ? null : String(a.optionKey),
       }));
 
-    // Attempt writes go through the service-role client (no browser write policy).
-    const admin = createAdminClient();
-    const { error } = await admin
-      .from("quiz_attempts")
-      .update({ answers: clean })
-      .eq("id", attempt.id)
-      .eq("status", "in_progress");
-    if (error) throw error;
+    await (await col("quiz_attempts")).updateOne(
+      { _id: attempt.id, status: "in_progress" },
+      { $set: { answers: clean } }
+    );
 
     return NextResponse.json({ saved: true });
   } catch (error) {

@@ -19,7 +19,7 @@ session — follow it.
 | Need | Look at |
 |---|---|
 | System overview, routes, API surface, conventions | `docs/ARCHITECTURE.md` |
-| Schema, enums, timing model | `docs/DATA-MODEL.md` (mirrors `supabase/migrations/**`) |
+| Schema, enums, timing model | `docs/DATA-MODEL.md` (MongoDB collections + `ensureIndexes()` in `utils/db.ts`) |
 | Per-feature spec + status + code map | `docs/FEATURES.md` |
 | Repo inventory / gap list | `DISCOVERY.md` |
 | Design decisions + rationale | `DECISIONS.md` |
@@ -33,8 +33,9 @@ session — follow it.
 - **Correct answers never reach a student mid-attempt.** Filter `correct_answer` out.
 - **UI:** new admin screens use **Ant Design**; existing Tailwind pages stay as-is
   (no mass rewrite; don't mix systems within one screen).
-- **Migrations** are additive & idempotent (`IF NOT EXISTS` / `DO` blocks); never
-  rename/drop columns other code reads. API JSON changes stay additive.
+- **Schema changes** are additive (new fields default to `null`; indexes go in the
+  idempotent `ensureIndexes()`); never rename/drop fields other code reads. API JSON
+  changes stay additive.
 - **Soft-delete (archive)** anything with results/history.
 - **Never** log or commit secrets; read all keys from env.
 
@@ -45,7 +46,8 @@ session — follow it.
 - [ ] No secrets committed; no dead buttons or stubbed shipped paths.
 
 > Note: there is no `.env` in the repo, so a live click-through needs your own
-> Supabase + Gemini keys (`.env.example`). Otherwise verify via typecheck/lint/build.
+> MongoDB (`MONGODB_URI`), `AUTH_SECRET` and Gemini keys (`.env.example`). Otherwise
+> verify via typecheck/lint/build.
 
 ---
 

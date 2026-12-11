@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireUser } from "@/utils/auth";
-import { createAdminClient } from "@/utils/supabase/admin";
+import { col } from "@/utils/db";
+import { isEnrolled } from "@/utils/studentTests";
 import { STUDY_BUCKET } from "@/utils/studyMaterial";
 import { signedUrl, toStoredFile } from "@/utils/storage";
 import { resolveDownloadFile } from "@/utils/files";
@@ -24,21 +25,14 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await requireUser();
+    const { user } = await requireUser();
     const { id } = await params;
     const url = new URL(request.url);
     const mode = url.searchParams.get("mode") === "view" ? "view" : "download";
     const fileId = url.searchParams.get("file");
 
-    // Read the row via the service role so the download decision doesn't depend on
-    // RLS; authorization is enforced explicitly below for each role.
-    const admin = createAdminClient();
-    const { data: material, error } = await admin
-      .from("study_materials")
-      .select("id, batch_id, teacher_id, file_path, file_name, archived_at, storage_provider")
-      .eq("id", id)
-      .maybeSingle();
-    if (error) throw error;
+    // Authorization is enforced explicitly below for each role.
+    const material = await (await col("study_materials")).findOne({ _id: id });
     if (!material)
       return NextResponse.json({ error: "Not found" }, { status: 404 });
 
@@ -50,31 +44,24 @@ export async function GET(
       // Student: must be enrolled in the material's batch and the material live.
       if (material.archived_at)
         return NextResponse.json({ error: "Not found" }, { status: 404 });
-      const { data: enrolled, error: enrErr } = await supabase
-        .from("student_batches")
-        .select("batch_id")
-        .eq("student_id", user.id)
-        .eq("batch_id", material.batch_id)
-        .maybeSingle();
-      if (enrErr) throw enrErr;
-      if (!enrolled)
+      if (!(await isEnrolled(user.id, material.batch_id as string)))
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     // --- Resolve which file to serve: the requested `?file=` (verified to belong to
     // this note) or the note's first file; fall back to a legacy inline file. ---
-    const target = await resolveDownloadFile(admin, "study_material_files", id, fileId);
+    const target = await resolveDownloadFile("study_material_files", id, fileId);
     const stored = target
       ? { file: target.file, fileName: target.fileName }
       : material.file_path
       ? {
-          file: toStoredFile(material.storage_provider, material.file_path),
-          fileName: material.file_name ?? "file",
+          file: toStoredFile(material.storage_provider, material.file_path as string),
+          fileName: (material.file_name as string | null) ?? "file",
         }
       : null;
     if (!stored) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-    // --- Mint a short-lived, authorized URL (Supabase or Cloudinary per row) ---
+    // --- Mint a short-lived, authorized URL ---
     const signed = await signedUrl(stored.file, {
       bucket: STUDY_BUCKET,
       mode,

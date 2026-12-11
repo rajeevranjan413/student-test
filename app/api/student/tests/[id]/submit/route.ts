@@ -29,9 +29,9 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await requireStudent();
+    const { user } = await requireStudent();
     const { id } = await params;
-    const test = await requireStudentTest(supabase, user.id, id);
+    const test = await requireStudentTest(user.id, id);
 
     if (!test.scheduled_at)
       return NextResponse.json(
@@ -39,7 +39,7 @@ export async function POST(
         { status: 409 }
       );
 
-    const attempt = await loadAttempt(supabase, id, user.id);
+    const attempt = await loadAttempt(id, user.id);
     if (!attempt || !attempt.started_at)
       return NextResponse.json(
         { error: "You have not started this test." },

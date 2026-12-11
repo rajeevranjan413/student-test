@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { AuthError, requireTeacher } from "@/utils/auth";
+import { col, newId, nowIso } from "@/utils/db";
+import { batchNames } from "@/utils/studentTests";
 
 function handleError(error: unknown) {
   if (error instanceof AuthError)
@@ -14,62 +16,42 @@ function bad(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
 }
 
-// Count non-archived notes per subject (one query, tallied in JS — supabase-js has
-// no group-by; the embedded `count` aggregate can't filter out archived rows).
-async function noteCounts(
-  supabase: Awaited<ReturnType<typeof requireTeacher>>["supabase"],
-  subjectIds: string[]
-): Promise<Map<string, number>> {
-  const counts = new Map<string, number>();
-  if (subjectIds.length === 0) return counts;
-  const { data, error } = await supabase
-    .from("study_materials")
-    .select("subject_id")
-    .in("subject_id", subjectIds)
-    .is("archived_at", null);
-  if (error) throw error;
-  for (const n of data ?? []) {
-    const sid = (n as { subject_id: string | null }).subject_id;
-    if (sid) counts.set(sid, (counts.get(sid) ?? 0) + 1);
-  }
-  return counts;
+// Count non-archived notes per subject.
+async function noteCounts(subjectIds: string[]): Promise<Map<string, number>> {
+  if (subjectIds.length === 0) return new Map();
+  const rows = await (await col("study_materials"))
+    .aggregate<{ _id: string; n: number }>([
+      { $match: { subject_id: { $in: subjectIds }, archived_at: null } },
+      { $group: { _id: "$subject_id", n: { $sum: 1 } } },
+    ])
+    .toArray();
+  return new Map(rows.map((r) => [r._id, r.n]));
 }
 
 // GET /api/subjects — the teacher's subjects (optional ?batch=), with note counts.
 export async function GET(request: Request) {
   try {
-    const { supabase, user } = await requireTeacher();
+    const { user } = await requireTeacher();
     const batchId = new URL(request.url).searchParams.get("batch");
 
-    let query = supabase
-      .from("subjects")
-      .select("id, batch_id, name, created_at, batches(name)")
-      .eq("teacher_id", user.id)
-      .is("archived_at", null)
-      .order("created_at", { ascending: true });
+    const data = await (await col("subjects"))
+      .find({ teacher_id: user.id, archived_at: null, ...(batchId ? { batch_id: batchId } : {}) })
+      .sort({ created_at: 1 })
+      .toArray();
 
-    if (batchId) query = query.eq("batch_id", batchId);
+    const [counts, names] = await Promise.all([
+      noteCounts(data.map((s) => s._id)),
+      batchNames(data.map((s) => s.batch_id as string)),
+    ]);
 
-    const { data, error } = await query;
-    if (error) throw error;
-
-    const counts = await noteCounts(
-      supabase,
-      (data ?? []).map((s) => s.id)
-    );
-
-    const rows = (data ?? []).map((s) => {
-      const batches = s.batches as { name?: string } | { name?: string }[] | null;
-      const batchName = Array.isArray(batches) ? batches[0]?.name : batches?.name;
-      return {
-        id: s.id,
-        batch_id: s.batch_id,
-        batch_name: batchName ?? null,
-        name: s.name,
-        note_count: counts.get(s.id) ?? 0,
-        created_at: s.created_at,
-      };
-    });
+    const rows = data.map((s) => ({
+      id: s._id,
+      batch_id: s.batch_id,
+      batch_name: names.get(s.batch_id as string) ?? null,
+      name: s.name,
+      note_count: counts.get(s._id) ?? 0,
+      created_at: s.created_at,
+    }));
 
     return NextResponse.json(rows);
   } catch (error) {
@@ -80,7 +62,7 @@ export async function GET(request: Request) {
 // POST /api/subjects — add a subject to one of the teacher's batches.
 export async function POST(request: Request) {
   try {
-    const { supabase, user } = await requireTeacher();
+    const { user } = await requireTeacher();
     const body = await request.json().catch(() => ({}));
     const name = String(body.name ?? "").trim();
     const batchId = String(body.batchId ?? "").trim();
@@ -89,24 +71,25 @@ export async function POST(request: Request) {
     if (!batchId) return bad("A batch must be selected.");
 
     // Verify the batch belongs to this teacher (no cross-teacher subjects).
-    const { data: batch, error: batchErr } = await supabase
-      .from("batches")
-      .select("id, teacher_id")
-      .eq("id", batchId)
-      .maybeSingle();
-    if (batchErr) throw batchErr;
+    const batch = await (await col("batches")).findOne(
+      { _id: batchId },
+      { projection: { teacher_id: 1 } }
+    );
     if (!batch) return bad("Selected batch was not found.", 404);
     if (batch.teacher_id !== user.id)
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-    const { data: row, error: insErr } = await supabase
-      .from("subjects")
-      .insert({ batch_id: batchId, teacher_id: user.id, name })
-      .select("id")
-      .single();
-    if (insErr) throw insErr;
+    const id = newId();
+    await (await col("subjects")).insertOne({
+      _id: id,
+      batch_id: batchId,
+      teacher_id: user.id,
+      name,
+      archived_at: null,
+      created_at: nowIso(),
+    });
 
-    return NextResponse.json({ id: row.id });
+    return NextResponse.json({ id });
   } catch (error) {
     return handleError(error);
   }

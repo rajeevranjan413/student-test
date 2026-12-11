@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { createAdminClient } from "@/utils/supabase/admin";
+import { col } from "@/utils/db";
 import { notifyBatchStudents } from "@/utils/push";
 
 // Scheduler hook (F15): push a "test is live" reminder for tests whose scheduled_at
-// has just passed. Drive it from Vercel Cron / Supabase pg_cron every few minutes.
+// has just passed. Drive it from Vercel Cron (or any scheduler) every few minutes.
 // Guarded by CRON_SECRET; notification_events dedupe makes repeated runs idempotent.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,29 +26,30 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
-    const admin = createAdminClient();
     const now = new Date();
     const since = new Date(now.getTime() - LOOKBACK_MS).toISOString();
 
     // Published, non-archived tests that opened within the look-back window.
-    const { data: quizzes, error } = await admin
-      .from("quizzes")
-      .select("id, title, batch_id, scheduled_at")
-      .eq("status", "published")
-      .is("archived_at", null)
-      .lte("scheduled_at", now.toISOString())
-      .gte("scheduled_at", since);
-    if (error) throw error;
+    // (scheduled_at is stored as a UTC ISO string, so string range = time range.)
+    const candidates = await (await col("quizzes"))
+      .find(
+        {
+          status: "published",
+          archived_at: null,
+          scheduled_at: { $lte: now.toISOString(), $gte: since },
+        },
+        { projection: { title: 1, batch_id: 1 } }
+      )
+      .toArray();
 
-    const candidates = quizzes ?? [];
     for (const q of candidates) {
       await notifyBatchStudents(q.batch_id as string, {
         type: "test_live",
-        refId: q.id as string,
+        refId: q._id,
         title: "Test is live now",
         body: (q.title as string) || "Your scheduled test is now available.",
-        url: `/student/tests/${q.id as string}`,
-        tag: `test-live-${q.id as string}`,
+        url: `/student/tests/${q._id}`,
+        tag: `test-live-${q._id}`,
       });
     }
 

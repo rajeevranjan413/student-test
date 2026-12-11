@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 import { AuthError, requireUser } from "@/utils/auth";
-import { createAdminClient } from "@/utils/supabase/admin";
+import { col, newId, nowIso } from "@/utils/db";
 
 // Web Push subscriptions (F15). A signed-in user registers / removes THIS device's
-// push endpoint. Writes go through the service role (push_subscriptions has no client
-// write policy); the user_id is always taken from the session, never the client.
+// push endpoint. The user_id is always taken from the session, never the client.
 export const runtime = "nodejs";
 
 function handleError(error: unknown) {
@@ -36,22 +35,23 @@ export async function POST(request: Request) {
         { status: 400 }
       );
 
-    const admin = createAdminClient();
-    const nowIso = new Date().toISOString();
     // Upsert on the unique endpoint: re-subscribing the same device (or one that
     // changed hands) reassigns it to the current user and refreshes its keys.
-    const { error } = await admin.from("push_subscriptions").upsert(
+    const now = nowIso();
+    await (await col("push_subscriptions")).updateOne(
+      { endpoint },
       {
-        user_id: user.id,
-        endpoint,
-        p256dh,
-        auth,
-        user_agent: request.headers.get("user-agent") ?? null,
-        last_seen_at: nowIso,
+        $set: {
+          user_id: user.id,
+          p256dh,
+          auth,
+          user_agent: request.headers.get("user-agent") ?? null,
+          last_seen_at: now,
+        },
+        $setOnInsert: { _id: newId(), created_at: now },
       },
-      { onConflict: "endpoint" }
+      { upsert: true }
     );
-    if (error) throw error;
 
     return NextResponse.json({ ok: true });
   } catch (error) {
@@ -68,14 +68,8 @@ export async function DELETE(request: Request) {
     if (!endpoint)
       return NextResponse.json({ error: "endpoint is required." }, { status: 400 });
 
-    const admin = createAdminClient();
     // Scope the delete to the caller so one user can't drop another's subscription.
-    const { error } = await admin
-      .from("push_subscriptions")
-      .delete()
-      .eq("endpoint", endpoint)
-      .eq("user_id", user.id);
-    if (error) throw error;
+    await (await col("push_subscriptions")).deleteOne({ endpoint, user_id: user.id });
 
     return NextResponse.json({ ok: true });
   } catch (error) {

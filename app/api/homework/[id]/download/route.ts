@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireUser } from "@/utils/auth";
-import { createAdminClient } from "@/utils/supabase/admin";
+import { col } from "@/utils/db";
+import { isEnrolled } from "@/utils/studentTests";
 import { HOMEWORK_BUCKET } from "@/utils/homework";
 import { signedUrl, toStoredFile } from "@/utils/storage";
 import { resolveDownloadFile } from "@/utils/files";
@@ -24,23 +25,14 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await requireUser();
+    const { user } = await requireUser();
     const { id } = await params;
     const url = new URL(request.url);
     const mode = url.searchParams.get("mode") === "view" ? "view" : "download";
     const fileId = url.searchParams.get("file");
 
-    // Read the row via the service role so the decision doesn't depend on RLS;
-    // authorization is enforced explicitly below for each role.
-    const admin = createAdminClient();
-    const { data: hw, error } = await admin
-      .from("homework")
-      .select(
-        "id, batch_id, teacher_id, type, file_path, file_name, archived_at, status, is_published, storage_provider"
-      )
-      .eq("id", id)
-      .maybeSingle();
-    if (error) throw error;
+    // Authorization is enforced explicitly below for each role.
+    const hw = await (await col("homework")).findOne({ _id: id });
     if (!hw || hw.type !== "file")
       return NextResponse.json({ error: "Not found" }, { status: 404 });
 
@@ -54,20 +46,13 @@ export async function GET(
         !hw.archived_at && (hw.is_published || hw.status !== "draft");
       if (!visible)
         return NextResponse.json({ error: "Not found" }, { status: 404 });
-      const { data: enrolled, error: enrErr } = await supabase
-        .from("student_batches")
-        .select("batch_id")
-        .eq("student_id", user.id)
-        .eq("batch_id", hw.batch_id)
-        .maybeSingle();
-      if (enrErr) throw enrErr;
-      if (!enrolled)
+      if (!(await isEnrolled(user.id, hw.batch_id as string)))
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     // --- Resolve which file to serve: the requested `?file=` (verified to belong to
     // this homework) or the first file; fall back to a legacy inline file. ---
-    const target = await resolveDownloadFile(admin, "homework_files", id, fileId);
+    const target = await resolveDownloadFile("homework_files", id, fileId);
     const stored = target
       ? { file: target.file, fileName: target.fileName }
       : hw.file_path
@@ -78,7 +63,7 @@ export async function GET(
       : null;
     if (!stored) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-    // --- Mint a short-lived, authorized URL (Supabase or Cloudinary per row) ---
+    // --- Mint a short-lived, authorized URL ---
     const signed = await signedUrl(stored.file, {
       bucket: HOMEWORK_BUCKET,
       mode,

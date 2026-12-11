@@ -1010,3 +1010,35 @@ row is RLS-hidden from them. No answer-secrecy/RLS regression.
 **Verify:** `npx tsc --noEmit` clean · `npx eslint` (changed files) clean · `npx next build`
 passes. Not click-tested (no `.env` in repo); the banner upload needs the `R2_*` keys + the
 bucket CORS from D36.
+
+## D38 — Database moved from Supabase to MongoDB Atlas; Supabase removed entirely — DONE
+
+**Context (maintainer request, 2026-12-11):** production went down because the Supabase
+project behind `NEXT_PUBLIC_SUPABASE_URL` no longer exists (its hostname is NXDOMAIN at
+Supabase's own DNS). The maintainer chose to move to **MongoDB Atlas** and to remove
+Supabase from the codebase completely (client libs, migrations, CLI, env vars).
+
+**What replaced what:**
+| Was (Supabase) | Now |
+|---|---|
+| Postgres tables (`supabase/migrations/**`) | MongoDB collections with the **same names and field names**; `_id` is a UUID string (exposed as `id` in API JSON, so every response shape is unchanged). Schema reference: `docs/DATA-MODEL.md`. Indexes (incl. the uniqueness guarantees) are created idempotently by `ensureIndexes()` in `utils/db.ts`. |
+| Supabase Auth (`auth.users` + `profiles`) | One `users` collection (`email`, `phone`, `password_hash` (bcrypt), `role`, `full_name`, `active`). Sessions are an **HS256 JWT in an httpOnly cookie** (`utils/session.ts`, `jose`), signed with `AUTH_SECRET`. |
+| User-scoped client + RLS + column REVOKEs | Gone. **All** authorization is in the Route Handlers / `utils/*` helpers (it always was the primary layer — RLS was defense-in-depth). Every rule RLS used to add implicitly (student sees only published, non-archived rows in enrolled batches; teacher-only `app_settings`) is now an **explicit query filter**, and answer columns are only ever projected in teacher / grading code. |
+| Service-role client | Gone — there is one server-side DB handle (`getDb()`), never reachable from the browser. |
+| `auth.admin` ban (`banned_until`) | `users.active=false`; checked on login **and** on every authenticated request (`getAuthedUser`). |
+| `upsert … ignoreDuplicates` / unique-violation `23505` | `updateOne(…, {$setOnInsert}, {upsert:true})` / duplicate-key error `11000`. |
+| `set_updated_at()` trigger | Code sets `updated_at` on every update of `quizzes`, `homework`, `study_materials`. |
+| Cascading FKs | Explicit deletes of child collections in the delete routes. |
+
+**Why not a Supabase-compatible shim:** the maintainer asked for Supabase to be removed
+completely; a PostgREST-style query builder over Mongo would keep Supabase's semantics
+(and a misleading API) alive. The data layer was rewritten against the native `mongodb`
+driver instead.
+
+**Fresh start:** the old database is unrecoverable, so there is no data migration. The
+teacher account is still bootstrapped from `TEACHER_EMAIL`/`TEACHER_PASSWORD` on first login.
+
+**Ops note:** some Windows/ISP resolvers refuse the `mongodb+srv` SRV lookup
+(`querySrv ECONNREFUSED`). Set `MONGODB_DNS_SERVERS=8.8.8.8,1.1.1.1` locally to resolve via
+public DNS; not needed on Vercel. Atlas **Network Access** must allow Vercel's egress
+(`0.0.0.0/0` on the free tier).

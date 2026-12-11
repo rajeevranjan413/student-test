@@ -1,12 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireTeacher } from "@/utils/auth";
 import { contactFor } from "@/utils/students";
-import { createAdminClient } from "@/utils/supabase/admin";
+import { col } from "@/utils/db";
 import { computePhase, computeTiming, deriveOutcome } from "@/utils/test";
-
-// A far-future ban that effectively disables an account until it's reactivated.
-// Supabase accepts a Go duration string; ~100 years reads as "indefinite".
-const DEACTIVATE_DURATION = "876000h";
 
 function handleError(error: unknown) {
   if (error instanceof AuthError)
@@ -37,51 +33,33 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase } = await requireTeacher();
+    await requireTeacher();
     const { id } = await params;
 
     // Profile — must be a student (404 otherwise, don't leak teachers here).
-    const { data: profile, error: pErr } = await supabase
-      .from("profiles")
-      .select("id, full_name, created_at, role")
-      .eq("id", id)
-      .maybeSingle();
-    if (pErr) throw pErr;
+    const profile = await (await col("users")).findOne(
+      { _id: id },
+      { projection: { full_name: 1, created_at: 1, role: 1 } }
+    );
     if (!profile || profile.role !== "student")
       return NextResponse.json({ error: "Student not found." }, { status: 404 });
 
     // Enrolled batches.
-    const { data: enrollments, error: eErr } = await supabase
-      .from("student_batches")
-      .select("batch_id, batches(id, name, start_time, end_time)")
-      .eq("student_id", id);
-    if (eErr) throw eErr;
-    const batches = (enrollments ?? [])
-      .map((row) => {
-        const b = row.batches as
-          | { id?: string; name?: string; start_time?: string; end_time?: string }
-          | { id?: string; name?: string; start_time?: string; end_time?: string }[]
-          | null;
-        const flat = Array.isArray(b) ? b[0] : b;
-        return flat?.id
-          ? {
-              id: flat.id,
-              name: flat.name ?? null,
-              start_time: flat.start_time ?? null,
-              end_time: flat.end_time ?? null,
-            }
-          : null;
-      })
-      .filter(
-        (
-          b
-        ): b is {
-          id: string;
-          name: string | null;
-          start_time: string | null;
-          end_time: string | null;
-        } => b != null
-      );
+    const enrollments = await (await col("student_batches"))
+      .find({ student_id: id }, { projection: { batch_id: 1 } })
+      .toArray();
+    const batchDocs = await (await col("batches"))
+      .find(
+        { _id: { $in: enrollments.map((e) => e.batch_id as string) } },
+        { projection: { name: 1, start_time: 1, end_time: 1 } }
+      )
+      .toArray();
+    const batches = batchDocs.map((b) => ({
+      id: b._id,
+      name: (b.name as string | null) ?? null,
+      start_time: (b.start_time as string | null) ?? null,
+      end_time: (b.end_time as string | null) ?? null,
+    }));
     const batchIds = batches.map((b) => b.id);
 
     // Published/closed tests in those batches (the student's assignable set).
@@ -93,31 +71,35 @@ export async function GET(
       passing_marks: number | null;
       status: "draft" | "published" | "closed";
       batch_id: string;
-      batches: { name?: string } | { name?: string }[] | null;
     }[] = [];
     if (batchIds.length > 0) {
-      const { data: q, error: qErr } = await supabase
-        .from("quizzes")
-        .select(
-          "id, title, scheduled_at, duration_minutes, passing_marks, status, batch_id, batches(name)"
+      const q = await (await col("quizzes"))
+        .find(
+          {
+            batch_id: { $in: batchIds },
+            $or: [{ status: { $in: ["published", "closed"] } }, { is_published: true }],
+          },
+          {
+            projection: {
+              title: 1,
+              scheduled_at: 1,
+              duration_minutes: 1,
+              passing_marks: 1,
+              status: 1,
+              batch_id: 1,
+            },
+          }
         )
-        .in("batch_id", batchIds)
-        .or("status.eq.published,status.eq.closed,is_published.eq.true")
-        .order("scheduled_at", { ascending: false });
-      if (qErr) throw qErr;
-      quizzes = (q ?? []) as typeof quizzes;
+        .sort({ scheduled_at: -1 })
+        .toArray();
+      quizzes = q.map(({ _id, ...rest }) => ({ id: _id, ...rest })) as typeof quizzes;
     }
+    const names = new Map(batches.map((b) => [b.id, b.name]));
 
     // The student's attempts, keyed by quiz.
-    const { data: attempts, error: aErr } = await supabase
-      .from("quiz_attempts")
-      .select(
-        "quiz_id, status, started_at, submitted_at, is_late, score, max_score, correct_count"
-      )
-      .eq("student_id", id);
-    if (aErr) throw aErr;
+    const attempts = await (await col("quiz_attempts")).find({ student_id: id }).toArray();
     const byQuiz = new Map<string, AttemptRecord>(
-      (attempts ?? []).map((a) => [
+      attempts.map((a) => [
         a.quiz_id as string,
         {
           quiz_id: a.quiz_id as string,
@@ -150,12 +132,10 @@ export async function GET(
         submitted && maxScore && maxScore > 0
           ? Math.round(((score ?? 0) / maxScore) * 1000) / 10
           : null;
-      const bn = q.batches as { name?: string } | { name?: string }[] | null;
-      const batchName = Array.isArray(bn) ? bn[0]?.name : bn?.name;
       return {
         test_id: q.id,
         title: q.title,
-        batch_name: batchName ?? null,
+        batch_name: names.get(q.batch_id) ?? null,
         scheduled_at: q.scheduled_at ?? null,
         outcome,
         started_at: attempt?.started_at ?? null,
@@ -188,7 +168,7 @@ export async function GET(
 
     return NextResponse.json({
       student: {
-        id: profile.id,
+        id: profile._id,
         full_name: (profile.full_name as string | null) ?? null,
         email: contact.email,
         phone: contact.phone,
@@ -209,33 +189,25 @@ export async function GET(
  * account-level action. Returns the profile row, or `null` to 404 — so these routes
  * can never activate/deactivate/delete a teacher account.
  */
-async function assertStudent(
-  supabase: Awaited<ReturnType<typeof requireTeacher>>["supabase"],
-  id: string
-) {
-  const { data: profile, error } = await supabase
-    .from("profiles")
-    .select("id, role")
-    .eq("id", id)
-    .maybeSingle();
-  if (error) throw error;
+async function assertStudent(id: string) {
+  const profile = await (await col("users")).findOne({ _id: id }, { projection: { role: 1 } });
   if (!profile || profile.role !== "student") return null;
   return profile;
 }
 
 // PATCH /api/students/[id] — teacher-only: activate/deactivate a student account.
-// Body: { active: boolean }. Deactivating bans the auth user (far-future) so they
-// can no longer sign in; activating clears the ban. Uses the service role (auth
-// admin API); 404 for a non-student id so a teacher account is never touched.
+// Body: { active: boolean }. A deactivated account can't sign in and its existing
+// session stops working on the next request (utils/auth.ts checks `active`);
+// 404 for a non-student id so a teacher account is never touched.
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase } = await requireTeacher();
+    await requireTeacher();
     const { id } = await params;
 
-    const student = await assertStudent(supabase, id);
+    const student = await assertStudent(id);
     if (!student)
       return NextResponse.json({ error: "Student not found." }, { status: 404 });
 
@@ -246,11 +218,7 @@ export async function PATCH(
         { status: 400 }
       );
 
-    const admin = createAdminClient();
-    const { error } = await admin.auth.admin.updateUserById(id, {
-      ban_duration: body.active ? "none" : DEACTIVATE_DURATION,
-    });
-    if (error) throw error;
+    await (await col("users")).updateOne({ _id: id }, { $set: { active: body.active } });
 
     return NextResponse.json({ id, active: body.active });
   } catch (error) {
@@ -259,24 +227,29 @@ export async function PATCH(
 }
 
 // DELETE /api/students/[id] — teacher-only: permanently remove a student account.
-// Deletes the auth user; the profile and all child rows (enrollments, attempts,
-// homework attempts, push subs) cascade via ON DELETE CASCADE. Intentional
-// hard-delete (F5) — the admin's explicit choice, gated by a confirm in the UI.
+// Deletes the user and everything owned by them (enrollments, attempts, homework
+// attempts, push subscriptions, notification log). Intentional hard-delete (F5) —
+// the admin's explicit choice, gated by a confirm in the UI.
 export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase } = await requireTeacher();
+    await requireTeacher();
     const { id } = await params;
 
-    const student = await assertStudent(supabase, id);
+    const student = await assertStudent(id);
     if (!student)
       return NextResponse.json({ error: "Student not found." }, { status: 404 });
 
-    const admin = createAdminClient();
-    const { error } = await admin.auth.admin.deleteUser(id);
-    if (error) throw error;
+    await Promise.all([
+      (await col("student_batches")).deleteMany({ student_id: id }),
+      (await col("quiz_attempts")).deleteMany({ student_id: id }),
+      (await col("homework_attempts")).deleteMany({ student_id: id }),
+      (await col("push_subscriptions")).deleteMany({ user_id: id }),
+      (await col("notification_events")).deleteMany({ user_id: id }),
+    ]);
+    await (await col("users")).deleteOne({ _id: id });
 
     return NextResponse.json({ id, deleted: true });
   } catch (error) {

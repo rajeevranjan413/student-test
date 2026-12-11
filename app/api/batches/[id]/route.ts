@@ -1,10 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireTeacher } from "@/utils/auth";
-import { contactsById } from "@/utils/students";
+import { col, isDuplicateKey, withId } from "@/utils/db";
 
 function handleError(error: unknown) {
   if (error instanceof AuthError)
     return NextResponse.json({ error: error.message }, { status: error.status });
+  if (isDuplicateKey(error))
+    return NextResponse.json(
+      { error: "That enrollment code is already used by another batch." },
+      { status: 409 }
+    );
   return NextResponse.json(
     { error: error instanceof Error ? error.message : "Unknown error" },
     { status: 500 }
@@ -17,71 +22,50 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase } = await requireTeacher();
+    await requireTeacher();
     const { id } = await params;
 
-    const { data: batch, error } = await supabase
-      .from("batches")
-      .select("*")
-      .eq("id", id)
-      .single();
-    if (error) throw error;
+    const batch = await (await col("batches")).findOne({ _id: id });
+    if (!batch) throw new AuthError("Batch not found.", 404);
 
-    // Enrolled students (join student_batches → profiles; teacher SELECT policy).
-    const { data: enrollments, error: eErr } = await supabase
-      .from("student_batches")
-      .select("student_id, profiles(id, full_name)")
-      .eq("batch_id", id);
-    if (eErr) throw eErr;
-    const enrolled = (enrollments ?? [])
-      .map((row) => {
-        const p = row.profiles as
-          | { id?: string; full_name?: string }
-          | { id?: string; full_name?: string }[]
-          | null;
-        const flat = Array.isArray(p) ? p[0] : p;
-        return flat?.id ? { id: flat.id, full_name: flat.full_name ?? null } : null;
-      })
-      .filter((s): s is { id: string; full_name: string | null } => s != null);
-    const enrolledIds = new Set(enrolled.map((s) => s.id));
+    // Enrolled student ids, then every student split into enrolled / available.
+    const enrollments = await (await col("student_batches"))
+      .find({ batch_id: id }, { projection: { student_id: 1 } })
+      .toArray();
+    const enrolledIds = new Set(enrollments.map((r) => r.student_id as string));
 
-    // All students → split into "available" (not enrolled) for the add picker.
-    const { data: allStudents, error: sErr } = await supabase
-      .from("profiles")
-      .select("id, full_name")
-      .eq("role", "student");
-    if (sErr) throw sErr;
+    // Contact details (email/phone) are teacher-only; this route is teacher-gated.
+    const allStudents = await (await col("users"))
+      .find({ role: "student" }, { projection: { full_name: 1, email: 1, phone: 1 } })
+      .toArray();
 
-    // Contact details (email/phone) — teacher-only, via service role.
-    const contacts = await contactsById();
-
-    const students = enrolled.map((s) => ({
-      id: s.id,
-      full_name: s.full_name,
-      email: contacts.get(s.id)?.email ?? null,
-      phone: contacts.get(s.id)?.phone ?? null,
-    }));
-    const available_students = (allStudents ?? [])
-      .filter((s) => !enrolledIds.has(s.id as string))
+    const students = allStudents
+      .filter((s) => enrolledIds.has(s._id))
       .map((s) => ({
-        id: s.id as string,
+        id: s._id,
         full_name: (s.full_name as string | null) ?? null,
-        email: contacts.get(s.id as string)?.email ?? null,
+        email: (s.email as string | null) ?? null,
+        phone: (s.phone as string | null) ?? null,
+      }));
+    const available_students = allStudents
+      .filter((s) => !enrolledIds.has(s._id))
+      .map((s) => ({
+        id: s._id,
+        full_name: (s.full_name as string | null) ?? null,
+        email: (s.email as string | null) ?? null,
       }));
 
     // The batch's tests.
-    const { data: tests, error: tErr } = await supabase
-      .from("quizzes")
-      .select("id, title, status, scheduled_at")
-      .eq("batch_id", id)
-      .order("scheduled_at", { ascending: false });
-    if (tErr) throw tErr;
+    const tests = await (await col("quizzes"))
+      .find({ batch_id: id }, { projection: { title: 1, status: 1, scheduled_at: 1 } })
+      .sort({ scheduled_at: -1 })
+      .toArray();
 
     return NextResponse.json({
-      ...batch,
+      ...withId(batch),
       students,
       available_students,
-      tests: tests ?? [],
+      tests: tests.map(withId),
     });
   } catch (error) {
     return handleError(error);
@@ -94,20 +78,26 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase } = await requireTeacher();
+    await requireTeacher();
     const { id } = await params;
     const { name, start_time, end_time, secret_pass, description, exam_level } =
       await request.json();
 
-    const { data, error } = await supabase
-      .from("batches")
-      .update({ name, start_time, end_time, secret_pass, description, exam_level })
-      .eq("id", id)
-      .select()
-      .single();
-    if (error) throw error;
+    // Only set fields that were sent (undefined = leave unchanged).
+    const update = Object.fromEntries(
+      Object.entries({ name, start_time, end_time, secret_pass, description, exam_level }).filter(
+        ([, v]) => v !== undefined
+      )
+    );
 
-    return NextResponse.json(data);
+    const data = await (await col("batches")).findOneAndUpdate(
+      { _id: id },
+      { $set: update },
+      { returnDocument: "after" }
+    );
+    if (!data) throw new AuthError("Batch not found.", 404);
+
+    return NextResponse.json(withId(data));
   } catch (error) {
     return handleError(error);
   }
@@ -119,14 +109,13 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase } = await requireTeacher();
+    await requireTeacher();
     const { id } = await params;
 
-    const { error } = await supabase
-      .from("batches")
-      .update({ status: "archived", archived_at: new Date().toISOString() })
-      .eq("id", id);
-    if (error) throw error;
+    await (await col("batches")).updateOne(
+      { _id: id },
+      { $set: { status: "archived", archived_at: new Date().toISOString() } }
+    );
 
     return NextResponse.json({ message: "Batch archived successfully" });
   } catch (error) {

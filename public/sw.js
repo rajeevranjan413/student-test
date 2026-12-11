@@ -2,7 +2,7 @@
  * Minimal, dependency-free. Provides the offline fetch handler that Chrome
  * requires for PWA installability, plus a small app-shell cache so the app
  * opens instantly and shows a friendly fallback when the network is down.
- * We deliberately never cache API / auth traffic (Supabase, /api/*) so data
+ * We deliberately never cache API / auth traffic (/api/*, /auth) so data
  * and sessions are always fresh. See docs/FEATURES.md → F11.
  */
 // The version is stamped onto the registration URL (`/sw.js?v=<buildId>`) by

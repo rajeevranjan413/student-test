@@ -1,12 +1,11 @@
 // Application settings — the runtime, admin-editable key-value store (F17).
-// SERVER ONLY: every read/write here uses the service-role client (bypasses RLS),
-// so import this only from Route Handlers. Callers must already be authorized
-// (teacher for writes; the banner read is safe to expose to any authed user
-// because it returns only images, never the raw settings row).
+// SERVER ONLY: import this only from Route Handlers. Callers must already be
+// authorized (teacher for writes; the banner read is safe to expose to any authed
+// user because it returns only images, never the raw settings document).
 
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { col, type Doc } from "./db";
 
-/** Setting keys stored in `app_settings.key`. */
+/** Setting keys stored as `app_settings._id`. */
 export const SETTINGS_KEYS = {
   registrationSecret: "registration_secret_pass",
   studentBanners: "student_banners",
@@ -18,37 +17,28 @@ export const SETTINGS_BUCKET = "settings";
 /** Max number of banner slides the admin can configure. */
 export const MAX_BANNERS = 8;
 
-/** One configured banner slide as stored in the settings row. */
+/** One configured banner slide as stored in the settings document. */
 export type BannerItem = { key: string; alt: string };
 
-/** Read a raw setting value (jsonb). Returns null when the row is absent. */
-export async function getSettingValue(
-  admin: SupabaseClient,
-  key: string
-): Promise<unknown | null> {
-  const { data, error } = await admin
-    .from("app_settings")
-    .select("value")
-    .eq("key", key)
-    .maybeSingle();
-  if (error) throw error;
-  return data?.value ?? null;
+type SettingDoc = Doc & { value: unknown; updated_at: string; updated_by: string | null };
+
+/** Read a raw setting value. Returns null when the setting is absent. */
+export async function getSettingValue(key: string): Promise<unknown | null> {
+  const doc = await (await col<SettingDoc>("app_settings")).findOne({ _id: key });
+  return doc?.value ?? null;
 }
 
 /** Upsert a setting value, stamping who changed it. */
 export async function setSettingValue(
-  admin: SupabaseClient,
   key: string,
   value: unknown,
   userId: string
 ): Promise<void> {
-  const { error } = await admin
-    .from("app_settings")
-    .upsert(
-      { key, value, updated_at: new Date().toISOString(), updated_by: userId },
-      { onConflict: "key" }
-    );
-  if (error) throw error;
+  await (await col<SettingDoc>("app_settings")).updateOne(
+    { _id: key },
+    { $set: { value, updated_at: new Date().toISOString(), updated_by: userId } },
+    { upsert: true }
+  );
 }
 
 /**
@@ -56,10 +46,11 @@ export async function setSettingValue(
  * non-empty one exists, otherwise the REGISTRATION_SECRET_PASS env fallback.
  * Returns null when neither is set (multi-batch self-registration is then disabled).
  */
-export async function getRegistrationSecret(
-  admin: SupabaseClient
-): Promise<{ value: string | null; source: "db" | "env" | "none" }> {
-  const raw = await getSettingValue(admin, SETTINGS_KEYS.registrationSecret);
+export async function getRegistrationSecret(): Promise<{
+  value: string | null;
+  source: "db" | "env" | "none";
+}> {
+  const raw = await getSettingValue(SETTINGS_KEYS.registrationSecret);
   const dbValue =
     raw && typeof raw === "object" && typeof (raw as { value?: unknown }).value === "string"
       ? ((raw as { value: string }).value.trim() || null)
@@ -73,8 +64,8 @@ export async function getRegistrationSecret(
 }
 
 /** Read the configured banner list (empty array when unset or malformed). */
-export async function getBannerItems(admin: SupabaseClient): Promise<BannerItem[]> {
-  const raw = await getSettingValue(admin, SETTINGS_KEYS.studentBanners);
+export async function getBannerItems(): Promise<BannerItem[]> {
+  const raw = await getSettingValue(SETTINGS_KEYS.studentBanners);
   const items =
     raw && typeof raw === "object" && Array.isArray((raw as { items?: unknown }).items)
       ? (raw as { items: unknown[] }).items

@@ -26,14 +26,14 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await requireStudent();
+    const { user } = await requireStudent();
     const { id } = await params;
 
-    const hw = await requireStudentHomework(supabase, user.id, id);
-    const attempt = await loadHomeworkAttempt(supabase, id, user.id);
+    const hw = await requireStudentHomework(user.id, id);
+    const attempt = await loadHomeworkAttempt(id, user.id);
 
     if (hw.type === "mcq") {
-      const questions = await loadPublicHomeworkQuestions(supabase, id);
+      const questions = await loadPublicHomeworkQuestions(id);
       const review =
         attempt && attempt.status === "submitted"
           ? await buildHomeworkReviewFor(id, attempt.answers)

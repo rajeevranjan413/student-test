@@ -1,3 +1,7 @@
+> **Historical snapshot.** This inventory predates D38: the app now runs on MongoDB
+> Atlas with its own session auth, and Supabase has been removed. See
+> `docs/ARCHITECTURE.md` for the current stack.
+
 # DISCOVERY.md
 
 > Inventory of the existing codebase, produced before any code changes.
@@ -76,7 +80,7 @@ Notes: `deno.lock` is present but the project is npm-based (`package-lock.json`)
 - `logout/route.ts` uses `NEXT_PUBLIC_SUPABASE_ANON_KEY` while everything else uses `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — inconsistent env var.
 - `signup` references `batch.courses?.name` but the batches API returns `course` (text) — dead reference.
 - `/home` saves quizzes straight from the **browser** Supabase client (bypasses server enforcement) and never sets `batch_id`, `is_published`, schedule, or marks.
-- No `.env` present; required vars: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `TEACHER_EMAIL`, `TEACHER_PASSWORD`, `REGISTRATION_SECRET_PASS`.
+- No `.env` committed (gitignored); all vars are listed in `.env.example` — copy it to `.env` and fill in values.
 
 ## 7. Gap list — spec §3 feature → current status
 

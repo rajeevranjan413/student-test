@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { AuthError, requireStudent } from "@/utils/auth";
+import { col, type Doc } from "@/utils/db";
 import { enrolledBatchIds } from "@/utils/studentTests";
 import {
   itemSignature,
@@ -16,6 +17,9 @@ function handleError(error: unknown) {
   );
 }
 
+type Stamped = Doc & { created_at?: string | null; updated_at?: string | null };
+const STAMPS = { projection: { created_at: 1, updated_at: 1 } };
+
 // GET /api/student/whats-new — lightweight activity signatures for the student's
 // three sections (tests / homework / study), powering the home-card alert counts
 // (F16). Returns only { id, sig } per item — no titles, answers or private data. The
@@ -24,67 +28,58 @@ function handleError(error: unknown) {
 // visibility filters so the counts match what they'll find inside.
 export async function GET() {
   try {
-    const { supabase, user } = await requireStudent();
+    const { user } = await requireStudent();
 
-    const batchIds = await enrolledBatchIds(supabase, user.id);
+    const batchIds = await enrolledBatchIds(user.id);
     if (batchIds.length === 0)
       return NextResponse.json({ tests: [], homework: [], study: [] });
 
-    // Tests — same visibility as GET /api/student/tests.
-    const testsP = supabase
-      .from("quizzes")
-      .select("id, created_at, updated_at")
-      .in("batch_id", batchIds)
-      .is("archived_at", null)
-      .or("status.eq.published,status.eq.closed,is_published.eq.true");
-
-    // Homework — same visibility as GET /api/student/homework.
-    const homeworkP = supabase
-      .from("homework")
-      .select("id, created_at, updated_at")
-      .in("batch_id", batchIds)
-      .is("archived_at", null)
-      .or("is_published.eq.true,status.neq.draft");
-
-    // Study — subject folders + their latest note activity (see below).
-    const subjectsP = supabase
-      .from("subjects")
-      .select("id")
-      .in("batch_id", batchIds)
-      .is("archived_at", null);
-
-    const [testsRes, homeworkRes, subjectsRes] = await Promise.all([
-      testsP,
-      homeworkP,
-      subjectsP,
+    const [testRows, homeworkRows, subjectRows] = await Promise.all([
+      // Tests — same visibility as GET /api/student/tests.
+      (await col<Stamped>("quizzes"))
+        .find(
+          {
+            batch_id: { $in: batchIds },
+            archived_at: null,
+            $or: [{ status: { $in: ["published", "closed"] } }, { is_published: true }],
+          },
+          STAMPS
+        )
+        .toArray(),
+      // Homework — same visibility as GET /api/student/homework.
+      (await col<Stamped>("homework"))
+        .find(
+          {
+            batch_id: { $in: batchIds },
+            archived_at: null,
+            $or: [{ is_published: true }, { status: { $ne: "draft" } }],
+          },
+          STAMPS
+        )
+        .toArray(),
+      // Study — subject folders + their latest note activity (see below).
+      (await col("subjects"))
+        .find({ batch_id: { $in: batchIds }, archived_at: null }, { projection: { _id: 1 } })
+        .toArray(),
     ]);
-    if (testsRes.error) throw testsRes.error;
-    if (homeworkRes.error) throw homeworkRes.error;
-    if (subjectsRes.error) throw subjectsRes.error;
 
-    const tests: NewItem[] = (testsRes.data ?? []).map((r) => ({
-      id: r.id as string,
-      sig: itemSignature(r),
-    }));
-    const homework: NewItem[] = (homeworkRes.data ?? []).map((r) => ({
-      id: r.id as string,
-      sig: itemSignature(r),
-    }));
+    const tests: NewItem[] = testRows.map((r) => ({ id: r._id, sig: itemSignature(r) }));
+    const homework: NewItem[] = homeworkRows.map((r) => ({ id: r._id, sig: itemSignature(r) }));
 
     // For study, a folder's signature folds in its latest note activity + note count,
     // so adding/editing a note marks the folder "updated" (mirrors the subject list).
-    const subjectIds = (subjectsRes.data ?? []).map((s) => s.id as string);
+    const subjectIds = subjectRows.map((s) => s._id);
     const latest = new Map<string, number>();
     const counts = new Map<string, number>();
     if (subjectIds.length > 0) {
-      const { data: notes, error: nErr } = await supabase
-        .from("study_materials")
-        .select("subject_id, created_at, updated_at")
-        .in("subject_id", subjectIds)
-        .is("archived_at", null);
-      if (nErr) throw nErr;
-      for (const n of notes ?? []) {
-        const sid = (n as { subject_id: string | null }).subject_id;
+      const notes = await (await col<Stamped>("study_materials"))
+        .find(
+          { subject_id: { $in: subjectIds }, archived_at: null },
+          { projection: { subject_id: 1, created_at: 1, updated_at: 1 } }
+        )
+        .toArray();
+      for (const n of notes) {
+        const sid = n.subject_id as string | null;
         if (!sid) continue;
         counts.set(sid, (counts.get(sid) ?? 0) + 1);
         const ts = Number(itemSignature(n));

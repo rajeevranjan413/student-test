@@ -1,14 +1,13 @@
 // GET /api/student/banners — the slides for the student home carousel (F12/F17).
 //
-// Any authenticated user. Reads the `student_banners` setting via the SERVICE ROLE
-// (app_settings is RLS teacher-only, so a student can't read it directly) and returns
-// ONLY short-lived signed image URLs — never the raw settings row. When the admin has
+// Any authenticated user. Reads the `student_banners` setting server-side and returns
+// ONLY short-lived signed image URLs — never the raw settings document (which also
+// holds the registration code). When the admin has
 // not configured any banners the response is the bundled public/home/* defaults, so
 // the student home looks the same until the admin customizes it.
 
 import { NextResponse } from "next/server";
 import { AuthError, requireUser } from "@/utils/auth";
-import { createAdminClient } from "@/utils/supabase/admin";
 import { SETTINGS_BUCKET, getBannerItems } from "@/utils/settings";
 import { signedUrl } from "@/utils/storage";
 
@@ -27,8 +26,7 @@ const DEFAULT_BANNERS = [
 export async function GET() {
   try {
     await requireUser();
-    const admin = createAdminClient();
-    const items = await getBannerItems(admin);
+    const items = await getBannerItems();
 
     if (items.length === 0) {
       return NextResponse.json({ banners: DEFAULT_BANNERS, source: "default" });

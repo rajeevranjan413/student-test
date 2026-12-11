@@ -1,5 +1,5 @@
 import webpush from "web-push";
-import { createAdminClient } from "@/utils/supabase/admin";
+import { col, newId, nowIso, type Doc } from "@/utils/db";
 
 /**
  * Web Push (VAPID) fan-out — SERVER ONLY. Powers student notifications (F15).
@@ -59,21 +59,18 @@ export async function notifyBatchStudents(
 ): Promise<void> {
   try {
     if (!ensureVapid()) return;
-    const admin = createAdminClient();
-    const { data: enrollments, error } = await admin
-      .from("student_batches")
-      .select("student_id")
-      .eq("batch_id", batchId);
-    if (error) return;
-    const studentIds = (enrollments ?? [])
-      .map((r) => r.student_id as string)
-      .filter(Boolean);
+    const enrollments = await (await col("student_batches"))
+      .find({ batch_id: batchId }, { projection: { student_id: 1 } })
+      .toArray();
+    const studentIds = enrollments.map((r) => r.student_id as string).filter(Boolean);
     if (studentIds.length === 0) return;
     await notifyUsers(studentIds, payload);
   } catch {
     // Swallow — a notification failure must never break the triggering action.
   }
 }
+
+type SubscriptionDoc = Doc & { endpoint: string; p256dh: string; auth: string };
 
 /**
  * Notify a set of users. Dedupes on (type, ref_id, user_id) via notification_events
@@ -87,32 +84,28 @@ export async function notifyUsers(
   try {
     if (!ensureVapid()) return;
     if (userIds.length === 0) return;
-    const admin = createAdminClient();
 
-    // Claim the dedupe rows; ON CONFLICT DO NOTHING → only NEW rows come back, i.e.
-    // exactly the users who haven't been notified for this event yet.
+    // Claim the dedupe rows with insert-only upserts: the operations that actually
+    // inserted are exactly the users who haven't been notified for this event yet.
     const uniqueIds = Array.from(new Set(userIds));
-    const { data: claimed, error: claimErr } = await admin
-      .from("notification_events")
-      .upsert(
-        uniqueIds.map((uid) => ({
-          type: payload.type,
-          ref_id: payload.refId,
-          user_id: uid,
-        })),
-        { onConflict: "type,ref_id,user_id", ignoreDuplicates: true }
-      )
-      .select("user_id");
-    if (claimErr) return;
-
-    const targetIds = (claimed ?? []).map((r) => r.user_id as string);
+    const claim = await (await col("notification_events")).bulkWrite(
+      uniqueIds.map((uid) => ({
+        updateOne: {
+          filter: { type: payload.type, ref_id: payload.refId, user_id: uid },
+          update: { $setOnInsert: { _id: newId(), created_at: nowIso() } },
+          upsert: true,
+        },
+      })),
+      { ordered: false }
+    );
+    const targetIds = Object.keys(claim.upsertedIds).map((i) => uniqueIds[Number(i)]);
     if (targetIds.length === 0) return;
 
-    const { data: subs, error: subsErr } = await admin
-      .from("push_subscriptions")
-      .select("id, endpoint, p256dh, auth")
-      .in("user_id", targetIds);
-    if (subsErr || !subs || subs.length === 0) return;
+    const subsCol = await col<SubscriptionDoc>("push_subscriptions");
+    const subs = await subsCol
+      .find({ user_id: { $in: targetIds } }, { projection: { endpoint: 1, p256dh: 1, auth: 1 } })
+      .toArray();
+    if (subs.length === 0) return;
 
     const body = JSON.stringify({
       title: payload.title,
@@ -126,22 +119,19 @@ export async function notifyUsers(
       subs.map(async (s) => {
         try {
           await webpush.sendNotification(
-            {
-              endpoint: s.endpoint as string,
-              keys: { p256dh: s.p256dh as string, auth: s.auth as string },
-            },
+            { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
             body
           );
         } catch (err) {
           const code = (err as { statusCode?: number }).statusCode;
           // 404/410 → the endpoint is gone; drop it so we stop trying.
-          if (code === 404 || code === 410) stale.push(s.id as string);
+          if (code === 404 || code === 410) stale.push(s._id);
         }
       })
     );
 
     if (stale.length > 0) {
-      await admin.from("push_subscriptions").delete().in("id", stale);
+      await subsCol.deleteMany({ _id: { $in: stale } });
     }
   } catch {
     // Best-effort — swallow.

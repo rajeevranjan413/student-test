@@ -1,13 +1,11 @@
-// Server-only helpers shared by the student homework API routes. Everything runs
-// with the student's request-scoped Supabase client and enforces "this student may
-// see/do this homework": it must be published, non-archived, and belong to a batch
-// the student is enrolled in. Correct answers are loaded only for scoring (service
-// role) and never leaked before submission.
+// Server-only helpers shared by the student homework API routes. They enforce
+// "this student may see/do this homework": it must be published, non-archived, and
+// belong to a batch the student is enrolled in. Correct answers are loaded only for
+// scoring / post-submit review and never leaked before submission.
 
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { AuthError } from "./auth";
-import { createAdminClient } from "./supabase/admin";
-import { enrolledBatchIds } from "./studentTests";
+import { col, fields, isDuplicateKey, newId, nowIso } from "./db";
+import { batchNames, enrolledBatchIds, questionDocs } from "./studentTests";
 import { filesForParent } from "./files";
 import type { StoredFileMeta } from "./studyMaterial";
 import { normalizeOptions, scoreAttempt, type Answer, type Option } from "./test";
@@ -45,15 +43,18 @@ export type PublicHomeworkQuestion = {
   order: number;
 };
 
-const HOMEWORK_COLUMNS =
-  "id, batch_id, type, title, description, due_at, marks_per_question, negative_marking, status, is_published, archived_at, batches(name)";
-
-function flattenBatchName(batches: unknown): string | null {
-  if (Array.isArray(batches)) return batches[0]?.name ?? null;
-  if (batches && typeof batches === "object")
-    return (batches as { name?: string }).name ?? null;
-  return null;
-}
+const HOMEWORK_FIELDS = fields(
+  "batch_id",
+  "type",
+  "title",
+  "description",
+  "due_at",
+  "marks_per_question",
+  "negative_marking",
+  "status",
+  "is_published",
+  "archived_at"
+);
 
 /**
  * Load a single homework the student is allowed to see, or throw:
@@ -61,35 +62,30 @@ function flattenBatchName(batches: unknown): string | null {
  *  - 403 if the student isn't enrolled in the homework's batch
  */
 export async function requireStudentHomework(
-  supabase: SupabaseClient,
   studentId: string,
   homeworkId: string
 ): Promise<StudentHomework> {
-  const { data, error } = await supabase
-    .from("homework")
-    .select(HOMEWORK_COLUMNS)
-    .eq("id", homeworkId)
-    .maybeSingle();
-  if (error) throw error;
+  const data = await (await col("homework")).findOne(
+    { _id: homeworkId },
+    { projection: HOMEWORK_FIELDS }
+  );
   if (!data) throw new AuthError("Homework not found.", 404);
 
   const visible =
     !data.archived_at && (data.is_published || data.status !== "draft");
   if (!visible) throw new AuthError("Homework not found.", 404);
 
-  const batchIds = await enrolledBatchIds(supabase, studentId);
+  const batchIds = await enrolledBatchIds(studentId);
   if (!batchIds.includes(data.batch_id))
     throw new AuthError("You are not enrolled in this homework's batch.", 403);
 
   const files =
-    data.type === "file"
-      ? await filesForParent(supabase, "homework_files", data.id)
-      : [];
+    data.type === "file" ? await filesForParent("homework_files", data._id) : [];
 
   return {
-    id: data.id,
+    id: data._id,
     batch_id: data.batch_id,
-    batch_name: flattenBatchName(data.batches),
+    batch_name: (await batchNames([data.batch_id])).get(data.batch_id) ?? null,
     type: data.type,
     title: data.title,
     description: data.description ?? null,
@@ -102,40 +98,29 @@ export async function requireStudentHomework(
 
 /** The student's attempt for a homework, or null if they haven't done it. */
 export async function loadHomeworkAttempt(
-  supabase: SupabaseClient,
   homeworkId: string,
   studentId: string
 ): Promise<HomeworkAttemptRow | null> {
-  const { data, error } = await supabase
-    .from("homework_attempts")
-    .select(
-      "id, homework_id, student_id, status, score, max_score, correct_count, answers, submitted_at"
-    )
-    .eq("homework_id", homeworkId)
-    .eq("student_id", studentId)
-    .maybeSingle();
-  if (error) throw error;
+  const data = await (await col("homework_attempts")).findOne({
+    homework_id: homeworkId,
+    student_id: studentId,
+  });
   if (!data) return null;
+  const { _id, ...rest } = data;
   return {
-    ...data,
+    ...rest,
+    id: _id,
     answers: Array.isArray(data.answers) ? data.answers : [],
   } as HomeworkAttemptRow;
 }
 
 /** MCQ questions for the take UI — WITHOUT correct answers. */
 export async function loadPublicHomeworkQuestions(
-  supabase: SupabaseClient,
   homeworkId: string
 ): Promise<PublicHomeworkQuestion[]> {
-  const { data, error } = await supabase
-    .from("homework_questions")
-    .select("id, question_text, options, order")
-    .eq("homework_id", homeworkId)
-    .order("order", { ascending: true, nullsFirst: false })
-    .order("created_at", { ascending: true });
-  if (error) throw error;
-  return (data ?? []).map((q, i) => ({
-    id: q.id,
+  const data = await questionDocs("homework_questions", "homework_id", homeworkId, false);
+  return data.map((q, i) => ({
+    id: q._id,
     text: q.question_text,
     options: normalizeOptions(q.options),
     order: q.order ?? i,
@@ -144,21 +129,14 @@ export async function loadPublicHomeworkQuestions(
 
 /** Questions WITH correct answers — server scoring / post-submit review only. */
 async function loadScorableHomeworkQuestions(homeworkId: string) {
-  const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("homework_questions")
-    .select("id, question_text, options, correct_answer, explanation, order")
-    .eq("homework_id", homeworkId)
-    .order("order", { ascending: true, nullsFirst: false })
-    .order("created_at", { ascending: true });
-  if (error) throw error;
-  return (data ?? []).map((q, i) => ({
-    id: q.id as string,
-    text: q.question_text as string,
+  const data = await questionDocs("homework_questions", "homework_id", homeworkId, true);
+  return data.map((q, i) => ({
+    id: q._id,
+    text: q.question_text,
     options: normalizeOptions(q.options),
     correct_answer: q.correct_answer as string,
-    explanation: (q.explanation as string | null) ?? null,
-    order: (q.order as number | null) ?? i,
+    explanation: q.explanation ?? null,
+    order: q.order ?? i,
   }));
 }
 
@@ -182,10 +160,9 @@ export type HomeworkResult = {
 
 /**
  * Score and record a student's single MCQ homework attempt. Answers are trusted
- * only as *choices*, never as scores; correct answers are read here (service role)
- * and the attempt is inserted through the service role (no browser write policy on
- * homework_attempts). The UNIQUE(homework_id, student_id) constraint + this check
- * enforce the one-attempt rule.
+ * only as *choices*, never as scores; correct answers are read here and the attempt
+ * is written server-side only. The unique (homework_id, student_id) index enforces
+ * the one-attempt rule.
  */
 export async function submitHomeworkAttempt(
   hw: StudentHomework,
@@ -201,22 +178,24 @@ export async function submitHomeworkAttempt(
   );
   const submittedAt = new Date().toISOString();
 
-  const admin = createAdminClient();
-  const { error } = await admin.from("homework_attempts").insert({
-    homework_id: hw.id,
-    student_id: studentId,
-    status: "submitted",
-    score,
-    max_score: maxScore,
-    correct_count: correctCount,
-    answers,
-    submitted_at: submittedAt,
-  });
-  if (error) {
-    // 23505 = unique violation → they already submitted (one attempt only).
-    if ((error as { code?: string }).code === "23505")
+  try {
+    await (await col("homework_attempts")).insertOne({
+      _id: newId(),
+      homework_id: hw.id,
+      student_id: studentId,
+      status: "submitted",
+      score,
+      max_score: maxScore,
+      correct_count: correctCount,
+      answers,
+      submitted_at: submittedAt,
+      created_at: nowIso(),
+    });
+  } catch (err) {
+    // Duplicate key → they already submitted (one attempt only).
+    if (isDuplicateKey(err))
       throw new AuthError("You have already submitted this homework.", 409);
-    throw error;
+    throw err;
   }
 
   const picked = new Map(answers.map((a) => [a.questionId, a.optionKey]));
@@ -238,7 +217,7 @@ export async function submitHomeworkAttempt(
 
 /**
  * Build the post-submission review (safe to expose correct answers now) for an
- * already-submitted MCQ homework attempt. Reads answers via the service role.
+ * already-submitted MCQ homework attempt.
  */
 export async function buildHomeworkReviewFor(
   homeworkId: string,
@@ -266,13 +245,17 @@ export async function markHomeworkDone(
   studentId: string
 ): Promise<{ submittedAt: string }> {
   const submittedAt = new Date().toISOString();
-  const admin = createAdminClient();
-  const { error } = await admin.from("homework_attempts").insert({
-    homework_id: homeworkId,
-    student_id: studentId,
-    status: "done",
-    submitted_at: submittedAt,
-  });
-  if (error && (error as { code?: string }).code !== "23505") throw error;
+  try {
+    await (await col("homework_attempts")).insertOne({
+      _id: newId(),
+      homework_id: homeworkId,
+      student_id: studentId,
+      status: "done",
+      submitted_at: submittedAt,
+      created_at: nowIso(),
+    });
+  } catch (err) {
+    if (!isDuplicateKey(err)) throw err;
+  }
   return { submittedAt };
 }

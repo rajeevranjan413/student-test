@@ -18,10 +18,10 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await requireStudent();
+    const { user } = await requireStudent();
     const { id } = await params;
 
-    const hw = await requireStudentHomework(supabase, user.id, id);
+    const hw = await requireStudentHomework(user.id, id);
     if (hw.type !== "file")
       return NextResponse.json(
         { error: "This homework is not a mark-as-done assignment." },

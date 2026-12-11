@@ -16,7 +16,9 @@ import {
   toStoredFile,
   type StoredFile,
 } from "@/utils/storage";
-import { filesByParent } from "@/utils/files";
+import { deleteFilesForParents, filesByParent } from "@/utils/files";
+import { col, newId, nowIso, type Doc } from "@/utils/db";
+import { batchNames } from "@/utils/studentTests";
 import { notifyBatchStudents } from "@/utils/push";
 
 function handleError(error: unknown) {
@@ -33,17 +35,16 @@ function bad(message: string, status = 400) {
 }
 
 function mapRow(
-  m: Record<string, unknown>,
-  filesById: Map<string, import("@/utils/studyMaterial").StoredFileMeta[]>
+  m: Doc,
+  filesById: Map<string, import("@/utils/studyMaterial").StoredFileMeta[]>,
+  names: Map<string, string>
 ) {
-  const batches = m.batches as { name?: string } | { name?: string }[] | null;
-  const batchName = Array.isArray(batches) ? batches[0]?.name : batches?.name;
-  const id = m.id as string;
+  const id = m._id;
   return {
     id,
     subject_id: (m.subject_id as string | null) ?? null,
     batch_id: m.batch_id as string,
-    batch_name: batchName ?? null,
+    batch_name: names.get(m.batch_id as string) ?? null,
     kind: m.kind as string,
     title: m.title as string,
     description: (m.description as string | null) ?? null,
@@ -55,33 +56,26 @@ function mapRow(
 // GET /api/study-materials — the teacher's notes (optional ?subject= / ?batch=).
 export async function GET(request: Request) {
   try {
-    const { supabase, user } = await requireTeacher();
+    const { user } = await requireTeacher();
     const url = new URL(request.url);
     const subjectId = url.searchParams.get("subject");
     const batchId = url.searchParams.get("batch");
 
-    let query = supabase
-      .from("study_materials")
-      .select(
-        "id, subject_id, batch_id, kind, title, description, file_name, file_size, mime_type, created_at, batches(name)"
-      )
-      .eq("teacher_id", user.id)
-      .is("archived_at", null)
-      .order("created_at", { ascending: false });
+    const rows = await (await col("study_materials"))
+      .find({
+        teacher_id: user.id,
+        archived_at: null,
+        ...(subjectId ? { subject_id: subjectId } : {}),
+        ...(batchId ? { batch_id: batchId } : {}),
+      })
+      .sort({ created_at: -1 })
+      .toArray();
 
-    if (subjectId) query = query.eq("subject_id", subjectId);
-    if (batchId) query = query.eq("batch_id", batchId);
-
-    const { data, error } = await query;
-    if (error) throw error;
-
-    const rows = data ?? [];
-    const filesById = await filesByParent(
-      supabase,
-      "study_material_files",
-      rows.map((r) => r.id as string)
-    );
-    return NextResponse.json(rows.map((r) => mapRow(r, filesById)));
+    const [filesById, names] = await Promise.all([
+      filesByParent("study_material_files", rows.map((r) => r._id)),
+      batchNames(rows.map((r) => r.batch_id as string)),
+    ]);
+    return NextResponse.json(rows.map((r) => mapRow(r, filesById, names)));
   } catch (error) {
     return handleError(error);
   }
@@ -101,7 +95,7 @@ type IncomingUpload = { key?: string; name?: string; size?: number; type?: strin
 
 export async function POST(request: Request) {
   try {
-    const { supabase, user } = await requireTeacher();
+    const { user } = await requireTeacher();
 
     const body = await request.json().catch(() => ({}));
     const title = String(body?.title ?? "").trim();
@@ -127,12 +121,8 @@ export async function POST(request: Request) {
     }
 
     // Resolve the origin subject → its batch + name, and verify ownership.
-    const { data: subject, error: subjErr } = await supabase
-      .from("subjects")
-      .select("id, batch_id, teacher_id, name")
-      .eq("id", subjectId)
-      .maybeSingle();
-    if (subjErr) throw subjErr;
+    const subjectsCol = await col("subjects");
+    const subject = await subjectsCol.findOne({ _id: subjectId });
     if (!subject) return bad("Selected subject was not found.", 404);
     if (subject.teacher_id !== user.id)
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -151,12 +141,9 @@ export async function POST(request: Request) {
     );
 
     if (otherBatchIds.length > 0) {
-      const { data: batchRows, error: batchErr } = await supabase
-        .from("batches")
-        .select("id, teacher_id")
-        .in("id", otherBatchIds);
-      if (batchErr) throw batchErr;
-      const ownedBatches = batchRows ?? [];
+      const ownedBatches = await (await col("batches"))
+        .find({ _id: { $in: otherBatchIds } }, { projection: { teacher_id: 1 } })
+        .toArray();
       if (ownedBatches.length !== otherBatchIds.length)
         return bad("A selected batch was not found.", 404);
       if (ownedBatches.some((b) => b.teacher_id !== user.id))
@@ -165,27 +152,27 @@ export async function POST(request: Request) {
       for (const bId of otherBatchIds) {
         // Find a live, teacher-owned subject with the same name in this batch (take
         // the earliest if a batch happens to have duplicate-named folders)…
-        const { data: existing, error: findErr } = await supabase
-          .from("subjects")
-          .select("id")
-          .eq("batch_id", bId)
-          .eq("teacher_id", user.id)
-          .eq("name", subjectName)
-          .is("archived_at", null)
-          .order("created_at", { ascending: true })
-          .limit(1);
-        if (findErr) throw findErr;
+        const [existing] = await subjectsCol
+          .find(
+            { batch_id: bId, teacher_id: user.id, name: subjectName, archived_at: null },
+            { projection: { _id: 1 } }
+          )
+          .sort({ created_at: 1 })
+          .limit(1)
+          .toArray();
 
-        let targetSubjectId = existing?.[0]?.id as string | undefined;
+        let targetSubjectId = existing?._id;
         if (!targetSubjectId) {
           // …or create it so the note has a folder to live in.
-          const { data: made, error: makeErr } = await supabase
-            .from("subjects")
-            .insert({ batch_id: bId, teacher_id: user.id, name: subjectName })
-            .select("id")
-            .single();
-          if (makeErr) throw makeErr;
-          targetSubjectId = made.id as string;
+          targetSubjectId = newId();
+          await subjectsCol.insertOne({
+            _id: targetSubjectId,
+            batch_id: bId,
+            teacher_id: user.id,
+            name: subjectName,
+            archived_at: null,
+            created_at: nowIso(),
+          });
         }
         targets.push({ batchId: bId, subjectId: targetSubjectId });
       }
@@ -220,24 +207,31 @@ export async function POST(request: Request) {
 
     // Fan out: one note (+ its files) per target subject. The origin target uses the
     // uploaded objects as-is; each extra target gets a server-side COPY (R2→R2, D33).
+    const materialsCol = await col("study_materials");
     const ids: string[] = [];
     for (const target of targets) {
       const isOrigin = target.subjectId === subjectId;
 
       // --- Insert the parent note row first (files hang off it) ---
-      const { data: row, error: insErr } = await supabase
-        .from("study_materials")
-        .insert({
-          subject_id: target.subjectId,
-          batch_id: target.batchId,
-          teacher_id: user.id,
-          kind: "notes",
-          title,
-          description: description || null,
-        })
-        .select("id")
-        .single();
-      if (insErr) throw insErr;
+      const now = nowIso();
+      const row = {
+        _id: newId(),
+        subject_id: target.subjectId,
+        batch_id: target.batchId,
+        teacher_id: user.id,
+        kind: "notes",
+        title,
+        description: description || null,
+        storage_provider: null,
+        file_path: null,
+        file_name: null,
+        file_size: null,
+        mime_type: null,
+        archived_at: null,
+        created_at: now,
+        updated_at: now,
+      };
+      await materialsCol.insertOne(row);
 
       // --- Attach each file (origin: the uploaded object; extra: a copy) and record a
       // child row. Any failure rolls back this target's COPIED objects AND its note.
@@ -258,35 +252,35 @@ export async function POST(request: Request) {
             madeCopies.push(stored);
           }
           childRows.push({
-            material_id: row.id as string,
+            _id: newId(),
+            material_id: row._id,
             storage_provider: stored.provider,
             file_path: stored.path,
             file_name: s.fileName,
             file_size: s.size,
             mime_type: s.storedMime,
             order: i,
+            created_at: now,
           });
         }
 
-        const { error: filesErr } = await supabase
-          .from("study_material_files")
-          .insert(childRows);
-        if (filesErr) throw filesErr;
+        await (await col("study_material_files")).insertMany(childRows);
       } catch (err) {
         // Remove this target's own objects: its copies, plus the origin uploads when it
         // is the origin target that failed.
         await removeObjects(STUDY_BUCKET, isOrigin ? sources.map((s) => s.file) : madeCopies);
-        await supabase.from("study_materials").delete().eq("id", row.id);
+        await deleteFilesForParents("study_material_files", [row._id]);
+        await materialsCol.deleteOne({ _id: row._id });
         throw err;
       }
 
-      ids.push(row.id as string);
+      ids.push(row._id);
 
       // Notify enrolled students of the new note (F15; best-effort). Deep-link to the
       // subject folder so the student lands where the note lives.
       await notifyBatchStudents(target.batchId, {
         type: "study_material",
-        refId: row.id as string,
+        refId: row._id,
         title: "New study material",
         body: title,
         url: `/student/study-material/${target.subjectId}`,

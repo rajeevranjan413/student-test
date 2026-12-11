@@ -1,51 +1,41 @@
 import { NextResponse } from "next/server";
 import { AuthError, requireTeacher } from "@/utils/auth";
+import { col, countBy, fields, isDuplicateKey, newId, nowIso, withId } from "@/utils/db";
 
 // 1. READ ALL (GET) — teacher only. Excludes archived batches by default.
 export async function GET(request: Request) {
   try {
-    const { supabase } = await requireTeacher();
+    await requireTeacher();
     const includeArchived =
       new URL(request.url).searchParams.get("includeArchived") === "true";
 
-    let query = supabase
-      .from("batches")
-      .select("id, name, start_time, end_time, description, exam_level, secret_pass, status, created_at")
-      .order("created_at", { ascending: false });
+    const batches = await (await col("batches"))
+      .find(includeArchived ? {} : { status: "active" }, {
+        projection: fields(
+          "name",
+          "start_time",
+          "end_time",
+          "description",
+          "exam_level",
+          "secret_pass",
+          "status",
+          "created_at"
+        ),
+      })
+      .sort({ created_at: -1 })
+      .toArray();
+    const ids = batches.map((b) => b._id);
 
-    if (!includeArchived) query = query.eq("status", "active");
-
-    const { data, error } = await query;
-    if (error) throw error;
-
-    const batches = data ?? [];
-    const ids = batches.map((b) => b.id as string);
-
-    // Student & test counts per batch (teacher SELECT policies cover both tables).
-    const studentCounts = new Map<string, number>();
-    const testCounts = new Map<string, number>();
-    if (ids.length > 0) {
-      const [{ data: enrollments, error: eErr }, { data: quizzes, error: qErr }] =
-        await Promise.all([
-          supabase.from("student_batches").select("batch_id").in("batch_id", ids),
-          supabase.from("quizzes").select("batch_id").in("batch_id", ids),
-        ]);
-      if (eErr) throw eErr;
-      if (qErr) throw qErr;
-      for (const row of enrollments ?? []) {
-        const bid = row.batch_id as string;
-        studentCounts.set(bid, (studentCounts.get(bid) ?? 0) + 1);
-      }
-      for (const row of quizzes ?? []) {
-        const bid = row.batch_id as string;
-        if (bid) testCounts.set(bid, (testCounts.get(bid) ?? 0) + 1);
-      }
-    }
+    // Student & test counts per batch.
+    const [studentCounts, testCounts] = await Promise.all([
+      countBy("student_batches", "batch_id", ids),
+      countBy("quizzes", "batch_id", ids),
+    ]);
 
     const rows = batches.map((b) => ({
-      ...b,
-      student_count: studentCounts.get(b.id as string) ?? 0,
-      test_count: testCounts.get(b.id as string) ?? 0,
+      ...withId(b),
+      student_count: studentCounts.get(b._id) ?? 0,
+      test_count: testCounts.get(b._id) ?? 0,
     }));
 
     return NextResponse.json(rows);
@@ -62,7 +52,7 @@ export async function GET(request: Request) {
 // 2. CREATE (POST) — teacher only.
 export async function POST(request: Request) {
   try {
-    const { supabase, user } = await requireTeacher();
+    const { user } = await requireTeacher();
     const { name, start_time, end_time, secret_pass, description, exam_level } =
       await request.json();
 
@@ -73,22 +63,31 @@ export async function POST(request: Request) {
       );
     }
 
-    const { data, error } = await supabase
-      .from("batches")
-      .insert({
-        name,
-        start_time,
-        end_time,
-        secret_pass,
-        description: description ?? null,
-        exam_level: exam_level ?? null,
-        teacher_id: user.id,
-      })
-      .select()
-      .single();
-
-    if (error) throw error;
-    return NextResponse.json(data);
+    const doc = {
+      _id: newId(),
+      name,
+      start_time,
+      end_time,
+      secret_pass,
+      description: description ?? null,
+      exam_level: exam_level ?? null,
+      start_date: null,
+      teacher_id: user.id,
+      status: "active",
+      archived_at: null,
+      created_at: nowIso(),
+    };
+    try {
+      await (await col("batches")).insertOne(doc);
+    } catch (err) {
+      if (isDuplicateKey(err))
+        return NextResponse.json(
+          { error: "That enrollment code is already used by another batch." },
+          { status: 409 }
+        );
+      throw err;
+    }
+    return NextResponse.json(withId(doc));
   } catch (error) {
     if (error instanceof AuthError)
       return NextResponse.json({ error: error.message }, { status: error.status });

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { AuthError, requireTeacher } from "@/utils/auth";
-import { contactsById } from "@/utils/students";
+import { col } from "@/utils/db";
+import { batchNames } from "@/utils/studentTests";
 
 function handleError(error: unknown) {
   if (error instanceof AuthError)
@@ -11,49 +12,46 @@ function handleError(error: unknown) {
   );
 }
 
-// GET /api/students — teacher-only roster of every student: profile + contact
-// (email/phone from auth.users via service role), enrolled batches, #tests
-// submitted, and last activity. Powers the searchable/filterable students table.
+// GET /api/students — teacher-only roster of every student: profile + contact,
+// enrolled batches, #tests submitted, and last activity. Powers the
+// searchable/filterable students table.
 export async function GET() {
   try {
-    const { supabase } = await requireTeacher();
+    await requireTeacher();
 
-    // All student profiles (teacher RLS SELECT covers every profile).
-    const { data: profiles, error: pErr } = await supabase
-      .from("profiles")
-      .select("id, full_name, created_at, role")
-      .eq("role", "student");
-    if (pErr) throw pErr;
-
-    const students = profiles ?? [];
+    const students = await (await col("users"))
+      .find(
+        { role: "student" },
+        { projection: { full_name: 1, email: 1, phone: 1, active: 1, created_at: 1 } }
+      )
+      .toArray();
     if (students.length === 0) return NextResponse.json([]);
-    const ids = students.map((s) => s.id as string);
+    const ids = students.map((s) => s._id);
 
     // Enrollments → batch list per student.
-    const { data: enrollments, error: eErr } = await supabase
-      .from("student_batches")
-      .select("student_id, batch_id, batches(id, name)")
-      .in("student_id", ids);
-    if (eErr) throw eErr;
+    const enrollments = await (await col("student_batches"))
+      .find({ student_id: { $in: ids } }, { projection: { student_id: 1, batch_id: 1 } })
+      .toArray();
+    const names = await batchNames(enrollments.map((e) => e.batch_id as string));
     const batchesByStudent = new Map<string, { id: string; name: string | null }[]>();
-    for (const row of enrollments ?? []) {
+    for (const row of enrollments) {
+      const bid = row.batch_id as string;
+      if (!names.has(bid)) continue; // batch no longer exists
       const sid = row.student_id as string;
-      const b = row.batches as { id?: string; name?: string } | { id?: string; name?: string }[] | null;
-      const flat = Array.isArray(b) ? b[0] : b;
-      if (!flat?.id) continue;
       const list = batchesByStudent.get(sid) ?? [];
-      list.push({ id: flat.id, name: flat.name ?? null });
+      list.push({ id: bid, name: names.get(bid) ?? null });
       batchesByStudent.set(sid, list);
     }
 
     // Attempts → #submitted + last activity per student.
-    const { data: attempts, error: aErr } = await supabase
-      .from("quiz_attempts")
-      .select("student_id, status, submitted_at, started_at")
-      .in("student_id", ids);
-    if (aErr) throw aErr;
+    const attempts = await (await col("quiz_attempts"))
+      .find(
+        { student_id: { $in: ids } },
+        { projection: { student_id: 1, status: 1, submitted_at: 1, started_at: 1 } }
+      )
+      .toArray();
     const stats = new Map<string, { taken: number; last: number }>();
-    for (const a of attempts ?? []) {
+    for (const a of attempts) {
       const sid = a.student_id as string;
       const cur = stats.get(sid) ?? { taken: 0, last: 0 };
       if (a.status === "submitted") cur.taken += 1;
@@ -62,23 +60,19 @@ export async function GET() {
       stats.set(sid, cur);
     }
 
-    // Contact details (email/phone) — teacher-only, via service role.
-    const contacts = await contactsById();
-
     const rows = students.map((s) => {
-      const id = s.id as string;
-      const c = contacts.get(id);
+      const id = s._id;
       const st = stats.get(id);
       return {
         id,
         full_name: (s.full_name as string | null) ?? null,
-        email: c?.email ?? null,
-        phone: c?.phone ?? null,
+        email: (s.email as string | null) ?? null,
+        phone: (s.phone as string | null) ?? null,
         batches: batchesByStudent.get(id) ?? [],
         tests_taken: st?.taken ?? 0,
         last_activity: st?.last ? new Date(st.last).toISOString() : null,
-        created_at: s.created_at ?? null,
-        active: c?.active ?? true,
+        created_at: (s.created_at as string | null) ?? null,
+        active: s.active !== false,
       };
     });
 

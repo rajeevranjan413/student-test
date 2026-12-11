@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { AuthError, requireStudent } from "@/utils/auth";
-import { enrolledBatchIds } from "@/utils/studentTests";
+import { col, type Doc } from "@/utils/db";
+import { batchNames, enrolledBatchIds } from "@/utils/studentTests";
 import { filesByParent } from "@/utils/files";
 import type { StoredFileMeta } from "@/utils/studyMaterial";
 
@@ -14,17 +15,16 @@ function handleError(error: unknown) {
 }
 
 function mapRow(
-  m: Record<string, unknown>,
-  filesById: Map<string, StoredFileMeta[]>
+  m: Doc,
+  filesById: Map<string, StoredFileMeta[]>,
+  names: Map<string, string>
 ) {
-  const batches = m.batches as { name?: string } | { name?: string }[] | null;
-  const batchName = Array.isArray(batches) ? batches[0]?.name : batches?.name;
-  const id = m.id as string;
+  const id = m._id;
   return {
     id,
     subject_id: (m.subject_id as string | null) ?? null,
     batch_id: m.batch_id as string,
-    batch_name: batchName ?? null,
+    batch_name: names.get(m.batch_id as string) ?? null,
     kind: m.kind as string,
     title: m.title as string,
     description: (m.description as string | null) ?? null,
@@ -36,54 +36,44 @@ function mapRow(
 // GET /api/student/study-materials — notes in a subject folder (`?subject=`, the
 // folder view) or, without it, all notes in the student's enrolled batches
 // (optional `?batch=`). Enrollment is re-checked: a `?subject=` is only honoured
-// when its batch is one the student is enrolled in. RLS mirrors this as
-// defense-in-depth (student SELECTs non-archived, enrolled rows only).
+// when its batch is one the student is enrolled in, and every query is limited to
+// non-archived notes in enrolled batches.
 export async function GET(request: Request) {
   try {
-    const { supabase, user } = await requireStudent();
+    const { user } = await requireStudent();
     const url = new URL(request.url);
     const subjectId = url.searchParams.get("subject");
     const batchFilter = url.searchParams.get("batch");
 
-    const batchIds = await enrolledBatchIds(supabase, user.id);
+    const batchIds = await enrolledBatchIds(user.id);
     if (batchIds.length === 0) return NextResponse.json([]);
 
-    let query = supabase
-      .from("study_materials")
-      .select(
-        "id, subject_id, batch_id, kind, title, description, file_name, file_size, mime_type, created_at, batches(name)"
-      )
-      .is("archived_at", null)
-      .order("created_at", { ascending: false });
-
+    let filter: Record<string, unknown>;
     if (subjectId) {
       // Verify the subject exists and belongs to an enrolled batch before listing.
-      const { data: subject, error: subjErr } = await supabase
-        .from("subjects")
-        .select("id, batch_id")
-        .eq("id", subjectId)
-        .is("archived_at", null)
-        .maybeSingle();
-      if (subjErr) throw subjErr;
+      const subject = await (await col("subjects")).findOne(
+        { _id: subjectId, archived_at: null },
+        { projection: { batch_id: 1 } }
+      );
       if (!subject || !batchIds.includes(subject.batch_id as string))
         return NextResponse.json([]);
-      query = query.eq("subject_id", subjectId);
+      filter = { subject_id: subjectId, batch_id: { $in: batchIds } };
     } else {
       const scoped =
         batchFilter && batchIds.includes(batchFilter) ? [batchFilter] : batchIds;
-      query = query.in("batch_id", scoped);
+      filter = { batch_id: { $in: scoped } };
     }
 
-    const { data, error } = await query;
-    if (error) throw error;
+    const rows = await (await col("study_materials"))
+      .find({ ...filter, archived_at: null })
+      .sort({ created_at: -1 })
+      .toArray();
 
-    const rows = data ?? [];
-    const filesById = await filesByParent(
-      supabase,
-      "study_material_files",
-      rows.map((r) => r.id as string)
-    );
-    return NextResponse.json(rows.map((r) => mapRow(r, filesById)));
+    const [filesById, names] = await Promise.all([
+      filesByParent("study_material_files", rows.map((r) => r._id)),
+      batchNames(rows.map((r) => r.batch_id as string)),
+    ]);
+    return NextResponse.json(rows.map((r) => mapRow(r, filesById, names)));
   } catch (error) {
     return handleError(error);
   }

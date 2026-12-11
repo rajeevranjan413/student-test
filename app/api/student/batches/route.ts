@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { AuthError, requireStudent } from "@/utils/auth";
+import { col } from "@/utils/db";
+import { enrolledBatchIds } from "@/utils/studentTests";
 
 function handleError(error: unknown) {
   if (error instanceof AuthError)
@@ -10,38 +12,28 @@ function handleError(error: unknown) {
   );
 }
 
-type BatchRow = {
-  id: string;
-  name: string | null;
-  start_time: string | null;
-  end_time: string | null;
-};
-
 // GET /api/student/batches — the batches the signed-in student is enrolled in.
 // Powers the header batch switcher (shown only when a student has >1 batch) and
-// is scoped to the student by RLS (student_batches: own rows; batches: enrolled).
+// is scoped to the student's own enrollments.
 // Public-safe fields only — never `secret_pass`.
 export async function GET() {
   try {
-    const { supabase, user } = await requireStudent();
+    const { user } = await requireStudent();
 
-    const { data, error } = await supabase
-      .from("student_batches")
-      .select("batches(id, name, start_time, end_time)")
-      .eq("student_id", user.id);
-    if (error) throw error;
+    const ids = await enrolledBatchIds(user.id);
+    const rows =
+      ids.length === 0
+        ? []
+        : await (await col("batches"))
+            .find({ _id: { $in: ids } }, { projection: { name: 1, start_time: 1, end_time: 1 } })
+            .toArray();
 
-    const batches = (data ?? [])
-      .map((r) => {
-        const b = r.batches as BatchRow | BatchRow[] | null;
-        return Array.isArray(b) ? b[0] : b;
-      })
-      .filter((b): b is BatchRow => b != null && !!b.id)
+    const batches = rows
       .map((b) => ({
-        id: b.id,
-        name: b.name,
-        start_time: b.start_time ?? null,
-        end_time: b.end_time ?? null,
+        id: b._id,
+        name: (b.name as string | null) ?? null,
+        start_time: (b.start_time as string | null) ?? null,
+        end_time: (b.end_time as string | null) ?? null,
       }))
       .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
 

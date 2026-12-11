@@ -1,5 +1,7 @@
-import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
+import bcrypt from 'bcryptjs';
+import { col, isDuplicateKey, newId, nowIso, type Doc } from '@/utils/db';
+import type { UserDoc } from '@/utils/auth';
 import { getRegistrationSecret } from '@/utils/settings';
 
 /**
@@ -15,13 +17,12 @@ import { getRegistrationSecret } from '@/utils/settings';
  * On success the student is enrolled in ALL selected batches. This supersedes the
  * D23 rule (one batch's code unlocked the others) — see D35.
  *
- * Runs entirely on the service role: `student_batches` has no browser write policy
- * (RLS, D11) and `batches.secret_pass` must never reach the client.
+ * `batches.secret_pass` is read here server-side only and never reaches the client.
  */
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const email: string | undefined = body.email?.trim();
+    const email: string | undefined = body.email?.trim().toLowerCase();
     const password: string | undefined = body.password;
     const fullName: string | undefined = body.fullName?.trim();
     const secretPass: string | undefined = body.secretPass;
@@ -55,22 +56,19 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-
-    const supabaseAdmin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!,
-      { auth: { persistSession: false, autoRefreshToken: false } }
-    );
+    if (email === process.env.TEACHER_EMAIL?.trim().toLowerCase()) {
+      return NextResponse.json(
+        { error: 'An account with this email already exists. Please log in.' },
+        { status: 409 }
+      );
+    }
 
     // 2. Resolve every chosen batch; they must all exist and be active.
-    const { data: batches, error: batchError } = await supabaseAdmin
-      .from('batches')
-      .select('id, secret_pass, status')
-      .in('id', batchIds);
+    const batches = await (await col('batches'))
+      .find({ _id: { $in: batchIds } }, { projection: { secret_pass: 1, status: 1 } })
+      .toArray();
 
-    if (batchError) throw batchError;
-
-    const activeBatches = (batches ?? []).filter((b) => b.status === 'active');
+    const activeBatches = batches.filter((b) => b.status === 'active');
     if (activeBatches.length !== batchIds.length) {
       return NextResponse.json(
         { error: 'One or more selected batches are not available. Please pick valid batches.' },
@@ -79,7 +77,7 @@ export async function POST(request: Request) {
     }
 
     // 3. Validate the enrollment code. One batch → that batch's own code; multiple
-    //    batches → the global REGISTRATION_SECRET_PASS. See D35.
+    //    batches → the global code. See D35.
     if (activeBatches.length === 1) {
       if (secretPass !== activeBatches[0].secret_pass) {
         return NextResponse.json(
@@ -88,9 +86,7 @@ export async function POST(request: Request) {
         );
       }
     } else {
-      // The center-wide multi-batch code: the admin-editable app setting when set,
-      // else the REGISTRATION_SECRET_PASS env fallback (see utils/settings.ts, D37).
-      const { value: globalPass } = await getRegistrationSecret(supabaseAdmin);
+      const { value: globalPass } = await getRegistrationSecret();
       if (!globalPass) {
         return NextResponse.json(
           { error: 'Multi-batch registration is not available. Please register for one batch at a time.' },
@@ -105,54 +101,53 @@ export async function POST(request: Request) {
       }
     }
 
-    // 3. Create the auth user (only now that the code is verified).
-    const { data: authData, error: authError } =
-      await supabaseAdmin.auth.admin.createUser({
+    // 4. Create the account (only now that the code is verified).
+    const userId = newId();
+    const createdAt = nowIso();
+    const users = await col<UserDoc>('users');
+    try {
+      await users.insertOne({
+        _id: userId,
         email,
-        password,
-        email_confirm: true,
+        phone: null,
+        password_hash: await bcrypt.hash(password, 10),
+        role: 'student',
+        full_name: fullName,
+        active: true,
+        created_at: createdAt,
       });
-
-    if (authError) {
-      // Supabase reports an existing email here — surface it as a clean 409.
-      const msg = authError.message?.toLowerCase() ?? '';
-      if (msg.includes('already') || msg.includes('registered') || msg.includes('exists')) {
+    } catch (err) {
+      if (isDuplicateKey(err)) {
         return NextResponse.json(
           { error: 'An account with this email already exists. Please log in.' },
           { status: 409 }
         );
       }
-      throw authError;
-    }
-    const userId = authData.user.id;
-
-    // 4. Create the profile + enroll in the batch. If either fails, roll back the
-    //    orphaned auth user so the student can retry with the same email.
-    const { error: profileError } = await supabaseAdmin.from('profiles').insert({
-      id: userId,
-      role: 'student',
-      full_name: fullName,
-    });
-    if (profileError) {
-      await supabaseAdmin.auth.admin.deleteUser(userId).catch(() => {});
-      throw profileError;
+      throw err;
     }
 
-    const { error: enrollError } = await supabaseAdmin.from('student_batches').insert(
-      batchIds.map((batch_id) => ({ student_id: userId, batch_id }))
-    );
-    // 23505 = already enrolled; harmless and idempotent. Any other error rolls back.
-    if (enrollError && enrollError.code !== '23505') {
-      try {
-        await supabaseAdmin.from('profiles').delete().eq('id', userId);
-      } catch {}
-      await supabaseAdmin.auth.admin.deleteUser(userId).catch(() => {});
-      throw enrollError;
+    // 5. Enroll in the batches. If that fails, roll back the account so the
+    //    student can retry with the same email.
+    try {
+      await (await col<Doc>('student_batches')).insertMany(
+        batchIds.map((batch_id) => ({
+          _id: newId(),
+          student_id: userId,
+          batch_id,
+          created_at: createdAt,
+        })),
+        { ordered: false }
+      );
+    } catch (err) {
+      if (!isDuplicateKey(err)) {
+        await users.deleteOne({ _id: userId }).catch(() => {});
+        throw err;
+      }
     }
 
     return NextResponse.json({
       message: 'Registration successful',
-      user: { id: authData.user.id, email: authData.user.email },
+      user: { id: userId, email },
     });
   } catch (error) {
     console.error('Registration Error:', error);

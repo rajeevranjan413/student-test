@@ -1,20 +1,27 @@
 # Data Model
 
-> The **source of truth is `supabase/migrations/**`.** This file is the readable
-> reference; keep it in sync when you add a migration. All tables are Postgres.
-> Access control lives in the API layer **and** is backed by RLS (migration
-> `20260915140000_enable_rls.sql`) — see the RLS section below.
+> The database is **MongoDB Atlas** (D38). Each "table" below is a **collection**
+> with the same name and field names; each document's `_id` is a UUID string, which
+> the API exposes as `id`. This file is the schema source of truth — keep it in sync
+> with the code; indexes live in `ensureIndexes()` (`utils/db.ts`).
+>
+> Conventions: types are listed in their SQL-era names (`uuid` = UUID string,
+> `timestamptz` = **UTC ISO-8601 string**, `jsonb` = embedded array/object). An
+> arrow (`→ x`) is a plain id reference — MongoDB has no foreign keys, so "on delete
+> cascade" means **the API's delete route removes the child documents**. "Unique"
+> constraints are unique indexes. Access control lives **only** in the API layer —
+> see "Access control & indexes" below.
 
 ## Entity map
 
 ```
-auth.users ─1:1─ profiles ─┬─< student_batches >─┬─ batches ─< quizzes ─< questions
+users ─────────────────────┬─< student_batches >─┬─ batches ─< quizzes ─< questions
                            │                     │      │       │
                            │                     │      │       └──(attempts reference quizzes)
                            └────< quiz_attempts >┘      └──< subjects ─< study_materials
 ```
 
-- A **profile** is a user (student or teacher).
+- A **user** is an account (student or teacher).
 - A **batch** groups students (m2m via `student_batches`) and is owned by a teacher.
 - A **quiz** (= the spec's "Test") belongs to a batch; it has many **questions**.
 - A **quiz_attempt** is one student's single attempt at one quiz.
@@ -36,15 +43,20 @@ auth.users ─1:1─ profiles ─┬─< student_batches >─┬─ batches ─<
 
 ## Tables
 
-### profiles
-| Column | Type | Notes |
+### users (was `auth.users` + `profiles` — D38)
+| Field | Type | Notes |
 |---|---|---|
-| `id` | uuid PK | → `auth.users(id)` on delete cascade |
-| `role` | user_role | not null |
+| `_id` | uuid | |
+| `email` | text | **unique**, stored lower-case; the login identifier |
+| `password_hash` | text | bcrypt; **never** returned by any API |
+| `role` | user_role | `student` \| `teacher` |
 | `full_name` | text | display name (also used publicly on the leaderboard) |
+| `phone` | text | optional contact (teacher-only) |
+| `active` | bool | `false` = deactivated: login refused and existing sessions stop working |
 | `created_at` | timestamptz | |
 
-Email/phone live in `auth.users` (query via service role when the admin needs them).
+Email/phone are contact details — only teacher routes return them. Other
+collections' `student_id`/`teacher_id`/`user_id` reference `users._id`.
 
 ### batches
 | Column | Type | Notes |
@@ -53,7 +65,7 @@ Email/phone live in `auth.users` (query via service role when the admin needs th
 | `name` | text | not null |
 | `start_time` | time | class start time-of-day (the "batch timing") |
 | `end_time` | time | class end time-of-day |
-| `teacher_id` | uuid | → profiles, owner |
+| `teacher_id` | uuid | → users, owner |
 | `secret_pass` | text | **unique**; per-batch enrollment code (never exposed publicly) |
 | `description` | text | optional |
 | `exam_level` | text | optional |
@@ -66,7 +78,7 @@ Email/phone live in `auth.users` (query via service role when the admin needs th
 ### student_batches (junction, m2m)
 | Column | Type | Notes |
 |---|---|---|
-| `student_id` | uuid | → profiles |
+| `student_id` | uuid | → users |
 | `batch_id` | uuid | → batches |
 | PK | (`student_id`,`batch_id`) | |
 
@@ -76,7 +88,7 @@ Email/phone live in `auth.users` (query via service role when the admin needs th
 | `id` | uuid PK | |
 | `title` | text | not null |
 | `batch_id` | uuid | → batches |
-| `teacher_id` | uuid | → profiles, creator |
+| `teacher_id` | uuid | → users, creator |
 | ~~`exam_level`~~ | text | **deprecated** — kept nullable for back-compat; no code reads/writes it (the "Exam / level" field was removed from create/edit test). |
 | `scheduled_at` | timestamptz | window opens here |
 | `duration_minutes` | int | default 30; time a student gets once started |
@@ -86,9 +98,9 @@ Email/phone live in `auth.users` (query via service role when the admin needs th
 | `passing_marks` | int | optional |
 | `status` | quiz_status | default `draft` |
 | `is_published` | bool | legacy flag, mirrored from `status` |
-| `archived_at` | timestamptz | set when a test with attempts is soft-deleted; hidden from students (RLS) and the teacher list. `NULL` = live |
+| `archived_at` | timestamptz | set when a test with attempts is soft-deleted; hidden from students and the teacher list. `NULL` = live |
 | `created_at` | timestamptz | |
-| `updated_at` | timestamptz | bumped on every UPDATE by the `set_updated_at()` trigger (F16). The student "what's new" signal = `greatest(created_at, updated_at)` |
+| `updated_at` | timestamptz | set by the API on every update (F16). The student "what's new" signal = `greatest(created_at, updated_at)` |
 
 > **Deleting a test:** a test with **no** attempts is hard-deleted (its `questions`
 > cascade). A test that already has `quiz_attempts` is **soft-deleted** by setting
@@ -110,9 +122,9 @@ Email/phone live in `auth.users` (query via service role when the admin needs th
 
 > **Answer secrecy:** `correct_answer` must never be included in any response used
 > while a student is taking the test. Select it only in teacher/grading contexts.
-> This is now enforced at the DB: `correct_answer` and `explanation` are
-> column-REVOKEd from `anon`/`authenticated`, so only the **service-role** client
-> (`utils/supabase/admin.ts`) can read them. See the RLS section.
+> Enforced by **projection**: student-facing loaders request the answer-free field
+> set (`questionDocs(…, withAnswers: false)` in `utils/studentTests.ts`); only
+> teacher routes and the grading helpers project these fields.
 >
 > **Content shape (D31 — no schema change):** `question_text` and `explanation` are
 > **self-describing** text: a value may be plain text (legacy + AI), a small
@@ -126,7 +138,7 @@ Email/phone live in `auth.users` (query via service role when the admin needs th
 |---|---|---|
 | `id` | uuid PK | |
 | `quiz_id` | uuid | → quizzes |
-| `student_id` | uuid | → profiles |
+| `student_id` | uuid | → users |
 | `started_at` | timestamptz | real start time |
 | `submitted_at` | timestamptz | set on submit / auto-submit |
 | `is_late` | bool | default false |
@@ -143,33 +155,32 @@ Email/phone live in `auth.users` (query via service role when the admin needs th
 |---|---|---|
 | `id` | uuid PK | |
 | `batch_id` | uuid | → batches on delete cascade; the batch this subject belongs to |
-| `teacher_id` | uuid | → profiles, owner |
+| `teacher_id` | uuid | → users, owner |
 | `name` | text | not null; the folder label shown to students (e.g. "Physics") |
-| `archived_at` | timestamptz | reserved for a future soft-delete; `NULL` = live. Today `DELETE` **hard-deletes** a subject (its `study_materials` cascade), but the column + student policy guard exist so soft-delete can be added without a migration |
+| `archived_at` | timestamptz | reserved for a future soft-delete; `NULL` = live. Today `DELETE` **hard-deletes** a subject (its `study_materials` cascade), but the column + student filter exist so soft-delete can be added later |
 | `created_at` | timestamptz | |
 
-Added by `20260918120000_study_material_subjects.sql`. Deleting a subject cascades
-its `study_materials` rows (FK `ON DELETE CASCADE`); the API removes their storage
-objects first so no bytes are orphaned.
+Deleting a subject deletes its `study_materials` (and their file documents); the API
+removes their storage objects first so no bytes are orphaned.
 
 ### study_materials (a note filed under a subject)
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid PK | |
 | `subject_id` | uuid | → subjects on delete cascade; the folder this note lives in. **Nullable** (added later, additive): legacy pre-subject rows have `NULL` and are not shown in any folder |
-| `batch_id` | uuid | → batches on delete cascade; **denormalized** copy of the subject's batch, so enrollment-based RLS/authorization needs no join |
-| `teacher_id` | uuid | → profiles, uploader |
-| `kind` | text | default `notes`. The material **type**; `notes` (a PDF/image) is the only kind today. Kept free text (not an enum) so future kinds — videos, links, assignments — are additive with no migration. |
+| `batch_id` | uuid | → batches on delete cascade; **denormalized** copy of the subject's batch, so enrollment-based authorization needs no join |
+| `teacher_id` | uuid | → users, uploader |
+| `kind` | text | default `notes`. The material **type**; `notes` (a PDF/image) is the only kind today. Kept free text (not an enum) so future kinds — videos, links, assignments — are additive with no schema change. |
 | `title` | text | not null; shown to students |
 | `description` | text | optional blurb |
-| `storage_provider` | text | **legacy** (D28): before multi-file, held this note's single-file provider. Kept for backfilled/old rows; new notes store per-file in `study_material_files`. Default `supabase` (D27). |
+| `storage_provider` | text | **legacy** (D28): before multi-file, held this note's single-file provider. Kept for backfilled/old rows; new notes store per-file in `study_material_files`. Legacy only (D27/D34). |
 | `file_path` | text | **legacy / nullable** (D28): the single inline file's provider-relative path. NOT NULL was relaxed; new multi-file notes leave it `NULL` and keep their files in `study_material_files`. |
 | `file_name` | text | **legacy / nullable** (D28): the single inline file's original filename |
 | `file_size` | bigint | **legacy**: the single inline file's size |
 | `mime_type` | text | **legacy**: the single inline file's mime |
-| `archived_at` | timestamptz | reserved for a future soft-delete; `NULL` = live. Today the API **hard-deletes** a material (a file carries no results/history), but the column + student policy guard exist so soft-delete can be added without a migration |
+| `archived_at` | timestamptz | reserved for a future soft-delete; `NULL` = live. Today the API **hard-deletes** a material (a file carries no results/history), but the column + student filter exist so soft-delete can be added later |
 | `created_at` | timestamptz | |
-| `updated_at` | timestamptz | bumped on every UPDATE by the `set_updated_at()` trigger (F16); a folder's "new notes" signal folds in its notes' `greatest(created_at, updated_at)` + count |
+| `updated_at` | timestamptz | set by the API on every update (F16); a folder's "new notes" signal folds in its notes' `greatest(created_at, updated_at)` + count |
 
 > **Multiple files (D28):** a note now owns **many** files via the child table
 > `study_material_files` (below). New uploads write only child rows; the inline
@@ -180,8 +191,8 @@ objects first so no bytes are orphaned.
 |---|---|---|
 | `id` | uuid PK | passed to the download route as `?file=` |
 | `material_id` | uuid | → study_materials on delete cascade |
-| `storage_provider` | text | not null, default `supabase` (CHECK `supabase`\|`cloudinary`); which backend holds this file's bytes (D27) |
-| `file_path` | text | not null; **provider-relative** reference. `supabase`: object path in the private `study-material` bucket (`<batch_id>/<subject_id>/<uuid>.<ext>`). `cloudinary`: the private (`authenticated`,`raw`) asset `public_id`. Never a public URL. |
+| `storage_provider` | text | which backend holds this file's bytes; always `r2` today (D34) |
+| `file_path` | text | not null; the R2 object key (`study-material/<batch_id>/<subject_id>/<uuid>.<ext>`). Never a public URL. |
 | `file_name` | text | not null; original filename, used as the download filename |
 | `file_size` | bigint | bytes (for display) |
 | `mime_type` | text | `application/pdf` or an `image/*` type |
@@ -204,7 +215,7 @@ objects first so no bytes are orphaned.
 |---|---|---|
 | `id` | uuid PK | |
 | `batch_id` | uuid | → batches on delete cascade; the batch this homework is for |
-| `teacher_id` | uuid | → profiles, creator |
+| `teacher_id` | uuid | → users, creator |
 | `type` | text | `mcq` \| `file` (CHECK). `mcq` = questions the student attempts; `file` = a PDF/image the student reads + marks done |
 | `title` | text | not null |
 | `description` | text | optional instructions |
@@ -216,12 +227,12 @@ objects first so no bytes are orphaned.
 | `file_name` | text | **legacy** (D28) — the single inline file's original filename |
 | `file_size` | bigint | **legacy** (D28) — the single inline file's bytes |
 | `mime_type` | text | **legacy** (D28) — the single inline file's mime |
-| `storage_provider` | text | **legacy** (D28) — the single inline file's provider; per-file provider now lives on `homework_files`. Default `supabase` (D27) |
+| `storage_provider` | text | **legacy** (D28) — the single inline file's provider; per-file provider now lives on `homework_files`. Legacy only (D27/D34) |
 | `status` | text | `draft` \| `published` (CHECK), default `draft` |
 | `is_published` | bool | mirrored from `status` |
-| `archived_at` | timestamptz | soft-delete once it has attempts (hidden from students via RLS + the teacher list); `NULL` = live |
+| `archived_at` | timestamptz | soft-delete once it has attempts (hidden from students and the teacher list); `NULL` = live |
 | `created_at` | timestamptz | |
-| `updated_at` | timestamptz | bumped on every UPDATE by the `set_updated_at()` trigger (F16); powers the student "what's new" signal |
+| `updated_at` | timestamptz | set by the API on every update (F16); powers the student "what's new" signal |
 
 > **Deleting homework:** with **no** attempts it is hard-deleted (`homework_questions`
 > + `homework_files` cascade; every file object is removed first). With attempts it is
@@ -236,7 +247,7 @@ objects first so no bytes are orphaned.
 |---|---|---|
 | `id` | uuid PK | passed to the download route as `?file=` |
 | `homework_id` | uuid | → homework on delete cascade |
-| `storage_provider` | text | not null, default `supabase` (CHECK `supabase`\|`cloudinary`) (D27) |
+| `storage_provider` | text | always `r2` today (D34) |
 | `file_path` | text | not null; the R2 object key (e.g. `homework/<batch>/<uuid>.pdf`); never a public URL |
 | `file_name` | text | not null; original filename, used on download |
 | `file_size` | bigint | bytes (for display) |
@@ -251,14 +262,14 @@ objects first so no bytes are orphaned.
 | `homework_id` | uuid | → homework on delete cascade |
 | `question_text` | text | not null |
 | `options` | jsonb | `[{ "key":"A", "text":"..." }]` (4 items) |
-| `correct_answer` | text | correct option **key**. **Column-REVOKEd** from anon/authenticated (F10) |
-| `explanation` | text | optional. **Column-REVOKEd** from anon/authenticated |
+| `correct_answer` | text | correct option **key**. Never projected for students (F10) |
+| `explanation` | text | optional. Never projected for students before submission |
 | `difficulty` | text | `easy`\|`medium`\|`hard` |
 | `order` | int | display order |
 | `created_at` | timestamptz | |
 
-> **Answer secrecy** is identical to `questions`: only the **service-role** client
-> reads `correct_answer`/`explanation` (scoring + admin/post-submit review). The
+> **Answer secrecy** is identical to `questions`: only teacher routes and the grading
+> helpers project `correct_answer`/`explanation` (scoring + admin/post-submit review). The
 > **content shape** (plain text / formatting-HTML / inline image data URI, D31) is
 > identical to `questions` too — same shared editor + renderer, no schema change.
 
@@ -267,7 +278,7 @@ objects first so no bytes are orphaned.
 |---|---|---|
 | `id` | uuid PK | |
 | `homework_id` | uuid | → homework on delete cascade |
-| `student_id` | uuid | → profiles on delete cascade |
+| `student_id` | uuid | → users on delete cascade |
 | `status` | text | `submitted` (graded MCQ) \| `done` (file marked complete) (CHECK) |
 | `score` | numeric | MCQ only (NULL for `file`) |
 | `max_score` | numeric | MCQ only |
@@ -277,15 +288,14 @@ objects first so no bytes are orphaned.
 | `created_at` | timestamptz | |
 | **unique** | (`homework_id`,`student_id`) | **DB-level single-attempt/completion guarantee** |
 
-Added by `20260918140000_homework.sql` (three tables + RLS + private `homework`
-bucket). Like `quiz_attempts`, `homework_attempts` has **no** browser write policy —
-all writes go through the service role, so scores/completions can't be forged.
+Like `quiz_attempts`, `homework_attempts` is written only by server-side scoring /
+mark-done code, so scores and completions can't be forged.
 
 ### push_subscriptions (F15 — one row per device push endpoint)
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid PK | |
-| `user_id` | uuid | → profiles on delete cascade; owner of this device subscription |
+| `user_id` | uuid | → users on delete cascade; owner of this device subscription |
 | `endpoint` | text | **unique**; the push service URL for this device/browser (the subscription's identity) |
 | `p256dh` | text | the subscription's public key (Web Push encryption) |
 | `auth` | text | the subscription's auth secret (Web Push encryption) |
@@ -293,10 +303,9 @@ all writes go through the service role, so scores/completions can't be forged.
 | `created_at` | timestamptz | |
 | `last_seen_at` | timestamptz | refreshed on re-subscribe |
 
-Written **server-side via the service role** after `requireUser` (the `user_id` is
+Written **server-side** after `requireUser` (the `user_id` is
 always the authed user, never client-supplied). A send that gets `404`/`410` from the
-push service **prunes** the row (the endpoint is gone). No client write policy — RLS
-lets a user SELECT only their own rows (defense-in-depth). The **VAPID private key**
+push service **prunes** the row (the endpoint is gone). The **VAPID private key**
 that signs pushes lives only in env, never in the DB.
 
 ### notification_events (F15 — dedupe / audit log)
@@ -305,23 +314,23 @@ that signs pushes lives only in env, never in the DB.
 | `id` | uuid PK | |
 | `type` | text | event kind: `homework` \| `study_material` \| `test_published` \| `test_live` |
 | `ref_id` | uuid | the subject row (homework/material/quiz id) |
-| `user_id` | uuid | → profiles on delete cascade; the student the event was for |
+| `user_id` | uuid | → users on delete cascade; the student the event was for |
 | `created_at` | timestamptz | |
 | **unique** | (`type`,`ref_id`,`user_id`) | **one notification per student per event** |
 
 Every fan-out **claims** its `(type, ref_id, user_id)` rows first
-(`upsert … ignoreDuplicates`); only the rows that were newly inserted are actually
+(insert-only upserts: `$setOnInsert` + `upsert: true`); only the documents that were newly inserted are actually
 pushed. This makes the periodic **test-live cron** idempotent (a student is reminded
-once, however often the cron runs) and makes a re-publish a no-op. Writes are
-service-role only.
+once, however often the cron runs) and makes a re-publish a no-op. Server-side writes
+only.
 
 ### app_settings (F17 — runtime admin-editable settings)
 | Column | Type | Notes |
 |---|---|---|
-| `key` | text PK | setting name |
-| `value` | jsonb | not null, default `'{}'`; shape depends on the key |
-| `updated_at` | timestamptz | not null, default `now()` |
-| `updated_by` | uuid | → profiles on delete set null; who last changed it |
+| `_id` | text | the setting key |
+| `value` | object | shape depends on the key |
+| `updated_at` | timestamptz | |
+| `updated_by` | uuid | → users; who last changed it |
 
 A small key-value store the admin edits from `/admin/settings` (no redeploy). Keys:
 - `registration_secret_pass` → `{ "value": "<code>" }` — the center-wide code for
@@ -331,11 +340,11 @@ A small key-value store the admin edits from `/admin/settings` (no redeploy). Ke
 - `student_banners` → `{ "items": [ { "key": "<r2 object key>", "alt": "<text>" } ] }` —
   the student home carousel slides (F12). Image bytes live in the private R2 bucket
   under `settings/banners/`; absent ⇒ the student home shows the bundled
-  `public/home/*` defaults. `GET /api/student/banners` serves signed URLs via the
-  service role so students never read this table.
+  `public/home/*` defaults. `GET /api/student/banners` serves signed URLs so students
+  never see this collection.
 
-Created by `20260929130000_app_settings.sql`. RLS is **teacher-only** (no student/anon
-policy at all).
+Read/written only by teacher routes (and the banner route above, which returns images
+only). Students never receive the raw settings.
 
 ## Attempt timing model (canonical)
 
@@ -365,39 +374,27 @@ locks a test is the **teacher closing it** (`quizzes.status = 'closed'`).
   duration`. `LATE_GRACE_MINUTES` (`utils/constants.ts`) no longer gates anything; it
   survives only as the informational `closesAt = due + grace` marker in reporting JSON.
 
-## Row-Level Security (RLS)
+## Access control & indexes
 
-Enabled on all six tables by `20260915140000_enable_rls.sql`. It backs the API
-(defense-in-depth) — the Route Handlers still enforce the business rules, but a
-raw browser query can no longer bypass them.
+There are no database-side policies (D38): the browser never talks to MongoDB, and
+every Route Handler authorizes the caller first (`utils/auth.ts`). What RLS used to
+add implicitly is now explicit in code:
 
-| Table | `authenticated` (browser JWT) can… |
+| Collection | Student may read… (enforced in) |
 |---|---|
-| `profiles` | SELECT own row; teacher SELECTs all. No client writes. |
-| `batches` | teacher: full CRUD; student: SELECT enrolled batches only. `secret_pass` revoked from `anon`. |
-| `student_batches` | student SELECTs own enrollments; teacher SELECTs all. Writes via service role (registration **and** the admin enroll/remove UI, `/api/batches/[id]/students`). |
-| `quizzes` | teacher: full CRUD; student: SELECT published, **non-archived** tests in enrolled batches. |
-| `questions` | teacher: full CRUD; student: SELECT body of takeable questions. **`correct_answer`/`explanation` column-REVOKEd from everyone but service role.** |
-| `quiz_attempts` | student/teacher SELECT (own / all). **No client writes** — inserts & updates go through the service role. |
-| `subjects` | teacher: full CRUD; student: SELECT non-archived rows in enrolled batches only. |
-| `study_materials` | teacher: full CRUD. student: SELECT non-archived rows in enrolled batches only. The **file bytes** are in a private storage bucket reached only via server-minted signed URLs (service role), so RLS on this table protects the *metadata* and the download route re-checks enrollment before signing. |
-| `study_material_files` (D28) | teacher: full CRUD; student: SELECT files whose parent note is enrolled + non-archived. Bytes stay private; download route re-authorizes per request. |
-| `homework` | teacher: full CRUD; student: SELECT published, **non-archived** rows in enrolled batches only. |
-| `homework_files` (D28) | teacher: full CRUD; student: SELECT files whose parent homework is enrolled + published + non-archived. Bytes stay private; download route re-authorizes per request. |
-| `homework_questions` | teacher: full CRUD; student: SELECT body of a takeable homework's questions. **`correct_answer`/`explanation` column-REVOKEd from everyone but service role.** |
-| `homework_attempts` | student/teacher SELECT (own / all). **No client writes** — inserts (graded MCQ submit, file mark-done) go through the service role. |
-| `app_settings` (F17) | **teacher-only** SELECT/INSERT/UPDATE/DELETE; **no student/anon policy** (students can't read the registration code). Banners reach students only via `/api/student/banners` (service role → signed URLs). |
+| `users` | nothing directly; own id comes from the session. Contact fields only in teacher routes. |
+| `batches` | enrolled batches' public fields (`/api/student/batches`); `secret_pass` only in teacher routes + registration check. |
+| `quizzes` / `questions` | published/closed, **non-archived** tests in enrolled batches (`requireStudentTest`, `/api/student/tests`); question bodies **without** answers until submitted. |
+| `quiz_attempts` / `homework_attempts` | own attempts only; written only by the server's start/autosave/submit/mark-done code. |
+| `subjects` / `study_materials` / `study_material_files` | non-archived rows in enrolled batches; downloads re-check enrollment per request. |
+| `homework` / `homework_questions` / `homework_files` | published, non-archived homework in enrolled batches (`requireStudentHomework`); answers only after submit. |
+| `app_settings` | nothing (banner images only, via signed URLs). |
 
-- **Roles:** `anon` (public, no session), `authenticated` (students *and* teachers
-  share this one Postgres role — role split is via the `is_teacher()` helper, not
-  separate DB roles), `service_role` (server-only key; **bypasses RLS + column
-  grants**).
-- **Helpers:** `public.is_teacher()` and `public.is_enrolled(batch_id)` are
-  `SECURITY DEFINER` so policies can check role/enrollment without recursing.
-- **Service-role usage** (`utils/supabase/admin.ts`): reading answer columns
-  (scoring / post-submit review) and **all** `quiz_attempts` writes. Callers must
-  already have passed `requireStudent`/`requireTeacher`.
+**Indexes** (`ensureIndexes()`, idempotent, run once per server process):
+- unique: `users.email`, `batches.secret_pass` (sparse), `student_batches(student_id, batch_id)`,
+  `quiz_attempts(quiz_id, student_id)`, `homework_attempts(homework_id, student_id)`,
+  `push_subscriptions.endpoint`, `notification_events(type, ref_id, user_id)`.
+- lookup: the `batch_id` / parent-id fields used by list and count queries.
 
 ## Open items
 - No `GenerationLog` table yet (optional AI auditing from the spec).
-- Public leaderboard read path should use the service role (public, no session).

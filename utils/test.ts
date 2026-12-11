@@ -1,6 +1,6 @@
 // Server-authoritative timing + scoring for the student take-test flow.
 //
-// These are PURE functions (no Next/Supabase imports) so the same rules run on
+// These are PURE functions (no Next or database imports) so the same rules run on
 // the server (enforcement of record) and on the client (countdown display only).
 // The client is never trusted: the window lock, single-attempt guard, late flag
 // and score are all recomputed server-side in the API routes.

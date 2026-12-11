@@ -17,24 +17,24 @@ function handleError(error: unknown) {
 }
 
 // POST /api/student/homework/[id]/submit — grade & record an MCQ homework attempt.
-// One attempt only (unique constraint + a pre-check). Scoring is server-side.
+// One attempt only (unique index + a pre-check). Scoring is server-side.
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await requireStudent();
+    const { user } = await requireStudent();
     const { id } = await params;
 
-    const hw = await requireStudentHomework(supabase, user.id, id);
+    const hw = await requireStudentHomework(user.id, id);
     if (hw.type !== "mcq")
       return NextResponse.json(
         { error: "This homework has no questions to submit." },
         { status: 400 }
       );
 
-    // Single-attempt guard (the DB unique constraint is the backstop).
-    const existing = await loadHomeworkAttempt(supabase, id, user.id);
+    // Single-attempt guard (the unique index is the backstop).
+    const existing = await loadHomeworkAttempt(id, user.id);
     if (existing)
       return NextResponse.json(
         { error: "You have already submitted this homework." },

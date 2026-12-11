@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireTeacher } from "@/utils/auth";
+import { col } from "@/utils/db";
+import { batchNames } from "@/utils/studentTests";
 import {
   computePhase,
   computeTiming,
@@ -35,25 +37,16 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await requireTeacher();
+    const { user } = await requireTeacher();
     const { id } = await params;
 
     // Load the test and confirm it belongs to this teacher (404, don't leak).
-    const { data: quiz, error: quizErr } = await supabase
-      .from("quizzes")
-      .select(
-        "id, title, scheduled_at, duration_minutes, total_questions, marks_per_question, negative_marking, passing_marks, status, teacher_id, batch_id, batches(name), questions(count)"
-      )
-      .eq("id", id)
-      .maybeSingle();
-    if (quizErr) throw quizErr;
+    const quiz = await (await col("quizzes")).findOne({ _id: id });
     if (!quiz || quiz.teacher_id !== user.id)
       return NextResponse.json({ error: "Test not found." }, { status: 404 });
 
-    const batches = quiz.batches as { name?: string } | { name?: string }[] | null;
-    const batchName = Array.isArray(batches) ? batches[0]?.name : batches?.name;
-    const qCounts = quiz.questions as { count?: number }[] | null;
-    const questionCount = qCounts?.[0]?.count ?? 0;
+    const batchName = (await batchNames([quiz.batch_id as string])).get(quiz.batch_id as string);
+    const questionCount = await (await col("questions")).countDocuments({ quiz_id: id });
 
     const timing = quiz.scheduled_at
       ? computeTiming(quiz.scheduled_at, quiz.duration_minutes ?? 30)
@@ -63,22 +56,24 @@ export async function GET(
       : "upcoming";
 
     // Enrolled students in this test's batch (so non-attempters show as missed).
-    const { data: enrolled, error: enrErr } = await supabase
-      .from("student_batches")
-      .select("student_id, profiles(full_name)")
-      .eq("batch_id", quiz.batch_id);
-    if (enrErr) throw enrErr;
+    const enrolled = await (await col("student_batches"))
+      .find({ batch_id: quiz.batch_id }, { projection: { student_id: 1 } })
+      .toArray();
+    const names = new Map(
+      (
+        await (await col("users"))
+          .find(
+            { _id: { $in: enrolled.map((e) => e.student_id as string) } },
+            { projection: { full_name: 1 } }
+          )
+          .toArray()
+      ).map((u) => [u._id, u.full_name as string | null])
+    );
 
     // Every attempt at this test, keyed by student for a single lookup.
-    const { data: attempts, error: aErr } = await supabase
-      .from("quiz_attempts")
-      .select(
-        "student_id, status, started_at, submitted_at, is_late, score, max_score, correct_count"
-      )
-      .eq("quiz_id", id);
-    if (aErr) throw aErr;
+    const attempts = await (await col("quiz_attempts")).find({ quiz_id: id }).toArray();
     const byStudent = new Map<string, AttemptRecord>(
-      (attempts ?? []).map((a) => [
+      attempts.map((a) => [
         a.student_id as string,
         {
           student_id: a.student_id as string,
@@ -95,10 +90,9 @@ export async function GET(
 
     const passing = quiz.passing_marks ?? null;
 
-    const rows = (enrolled ?? []).map((e) => {
+    const rows = enrolled.map((e) => {
       const studentId = e.student_id as string;
-      const profile = e.profiles as { full_name?: string } | { full_name?: string }[] | null;
-      const name = Array.isArray(profile) ? profile[0]?.full_name : profile?.full_name;
+      const name = names.get(studentId);
       const attempt = byStudent.get(studentId);
       const outcome = deriveOutcome(attempt, phase);
       const submitted = attempt?.status === "submitted";
@@ -152,7 +146,7 @@ export async function GET(
 
     return NextResponse.json({
       test: {
-        id: quiz.id,
+        id: quiz._id,
         title: quiz.title,
         batch_name: batchName ?? null,
         scheduled_at: quiz.scheduled_at ?? null,

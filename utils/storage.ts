@@ -4,7 +4,7 @@
 // PRIVATE store and hands the browser short-lived, authorized URLs — never a public
 // link. Bytes live in a single **Cloudflare R2** bucket (S3-compatible). R2 buckets are
 // private by default: a raw object URL is not reachable, so the app mints a short-lived
-// **presigned** GET URL per request, mirroring the old Supabase private-bucket model.
+// **presigned** GET URL per request, so a raw object URL never works.
 //
 // Every file row still records its own `storage_provider` (now always `r2` for new
 // uploads); the value is retained so the per-row dispatch structure stays intact and any

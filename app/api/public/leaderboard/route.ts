@@ -1,10 +1,8 @@
 import { NextResponse } from "next/server";
-import { createAdminClient } from "@/utils/supabase/admin";
+import { col, countBy } from "@/utils/db";
 
 /**
- * Public, no-auth student ranking. RLS restricts quiz_attempts/profiles to the
- * owning student or a teacher, so a session-less public ranking must be built with
- * the SERVICE ROLE (bypasses RLS). Only public-safe fields leave the server:
+ * Public, no-auth student ranking. Only public-safe fields leave the server:
  * display name + aggregate scores — never email/phone/answers.
  *
  * Metric (see DECISIONS.md D15): rank by total points (Σ score over `submitted`
@@ -14,50 +12,35 @@ import { createAdminClient } from "@/utils/supabase/admin";
  */
 export async function GET(request: Request) {
   try {
-    const admin = createAdminClient();
     const batchFilter = new URL(request.url).searchParams.get("batch");
 
-    // quiz → batch map (also the allow-list when a batch filter is applied).
-    const { data: quizzes, error: qErr } = await admin
-      .from("quizzes")
-      .select("id, batch_id");
-    if (qErr) throw qErr;
-    const quizToBatch = new Map<string, string | null>();
-    for (const q of quizzes ?? []) quizToBatch.set(q.id as string, (q.batch_id as string) ?? null);
-
+    // The allow-list of quizzes when a batch filter is applied.
     const allowedQuizIds = batchFilter
-      ? (quizzes ?? [])
-          .filter((q) => q.batch_id === batchFilter)
-          .map((q) => q.id as string)
+      ? (
+          await (await col("quizzes"))
+            .find({ batch_id: batchFilter }, { projection: { _id: 1 } })
+            .toArray()
+        ).map((q) => q._id)
       : null;
     if (allowedQuizIds && allowedQuizIds.length === 0)
       return NextResponse.json({ rows: [] });
 
     // Submitted attempts only (score/correct_count are set at submit).
-    let attemptQuery = admin
-      .from("quiz_attempts")
-      .select("student_id, quiz_id, score, correct_count, submitted_at")
-      .eq("status", "submitted");
-    if (allowedQuizIds) attemptQuery = attemptQuery.in("quiz_id", allowedQuizIds);
-    const { data: attempts, error: aErr } = await attemptQuery;
-    if (aErr) throw aErr;
-
-    const rowsIn = attempts ?? [];
+    const rowsIn = await (await col("quiz_attempts"))
+      .find(
+        {
+          status: "submitted",
+          ...(allowedQuizIds ? { quiz_id: { $in: allowedQuizIds } } : {}),
+        },
+        { projection: { student_id: 1, quiz_id: 1, score: 1, correct_count: 1, submitted_at: 1 } }
+      )
+      .toArray();
     if (rowsIn.length === 0) return NextResponse.json({ rows: [] });
 
     // Question counts per quiz (accuracy denominator) — real counts, so negative
     // marking doesn't distort accuracy the way score/max_score would.
     const quizIds = Array.from(new Set(rowsIn.map((a) => a.quiz_id as string)));
-    const { data: questions, error: quesErr } = await admin
-      .from("questions")
-      .select("quiz_id")
-      .in("quiz_id", quizIds);
-    if (quesErr) throw quesErr;
-    const questionCount = new Map<string, number>();
-    for (const q of questions ?? []) {
-      const qid = q.quiz_id as string;
-      questionCount.set(qid, (questionCount.get(qid) ?? 0) + 1);
-    }
+    const questionCount = await countBy("questions", "quiz_id", quizIds);
 
     // Aggregate per student.
     type Agg = {
@@ -83,15 +66,11 @@ export async function GET(request: Request) {
 
     // Display names — students only, public-safe.
     const studentIds = Array.from(agg.keys());
-    const { data: profiles, error: pErr } = await admin
-      .from("profiles")
-      .select("id, full_name, role")
-      .in("id", studentIds);
-    if (pErr) throw pErr;
+    const profiles = await (await col("users"))
+      .find({ _id: { $in: studentIds }, role: "student" }, { projection: { full_name: 1 } })
+      .toArray();
     const nameById = new Map<string, string | null>();
-    for (const p of profiles ?? []) {
-      if (p.role === "student") nameById.set(p.id as string, (p.full_name as string | null) ?? null);
-    }
+    for (const p of profiles) nameById.set(p._id, (p.full_name as string | null) ?? null);
 
     const ranked = studentIds
       .filter((id) => nameById.has(id)) // drop any non-student rows defensively

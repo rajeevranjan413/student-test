@@ -6,7 +6,7 @@ import {
   loadPublicQuestions,
   requireStudentTest,
 } from "@/utils/studentTests";
-import { createAdminClient } from "@/utils/supabase/admin";
+import { col, isDuplicateKey, newId } from "@/utils/db";
 import {
   computePhase,
   computeTiming,
@@ -37,9 +37,9 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await requireStudent();
+    const { user } = await requireStudent();
     const { id } = await params;
-    const test = await requireStudentTest(supabase, user.id, id);
+    const test = await requireStudentTest(user.id, id);
 
     if (!test.scheduled_at)
       return NextResponse.json(
@@ -62,7 +62,7 @@ export async function POST(
         { status: 403 }
       );
 
-    const existing = await loadAttempt(supabase, id, user.id);
+    const existing = await loadAttempt(id, user.id);
 
     if (existing?.status === "submitted")
       return NextResponse.json(
@@ -89,7 +89,7 @@ export async function POST(
           { status: 409 }
         );
       }
-      const questions = await loadPublicQuestions(supabase, id);
+      const questions = await loadPublicQuestions(id);
       return NextResponse.json({
         resumed: true,
         started_at: existing.started_at,
@@ -99,35 +99,34 @@ export async function POST(
       });
     }
 
-    // No attempt yet → create one. The UNIQUE(quiz_id, student_id) constraint is
-    // the backstop against a double-start race; on conflict we resume instead.
-    // Attempt writes go through the service-role client: the browser JWT has no
-    // insert policy on quiz_attempts, so an attempt can only be created server-side.
-    const admin = createAdminClient();
+    // No attempt yet → create one. The unique (quiz_id, student_id) index is the
+    // backstop against a double-start race; on conflict we resume instead.
     const startedAt = new Date(now).toISOString();
-    const { data: created, error: insErr } = await admin
-      .from("quiz_attempts")
-      .insert({
+    try {
+      await (await col("quiz_attempts")).insertOne({
+        _id: newId(),
         quiz_id: id,
         student_id: user.id,
         status: "in_progress",
         started_at: startedAt,
+        submitted_at: null,
         answers: [],
         is_late: false,
-      })
-      .select("id, started_at")
-      .single();
-
-    if (insErr) {
-      // 23505 = unique violation: another request created the attempt first.
-      if ((insErr as { code?: string }).code === "23505") {
-        const raced = await loadAttempt(supabase, id, user.id);
+        score: null,
+        max_score: null,
+        correct_count: null,
+        created_at: startedAt,
+      });
+    } catch (insErr) {
+      // Duplicate key: another request created the attempt first.
+      if (isDuplicateKey(insErr)) {
+        const raced = await loadAttempt(id, user.id);
         if (raced?.started_at) {
           const deadline = personalDeadline(
             raced.started_at,
             test.duration_minutes
           );
-          const questions = await loadPublicQuestions(supabase, id);
+          const questions = await loadPublicQuestions(id);
           return NextResponse.json({
             resumed: true,
             started_at: raced.started_at,
@@ -140,11 +139,11 @@ export async function POST(
       throw insErr;
     }
 
-    const deadline = personalDeadline(created.started_at, test.duration_minutes);
-    const questions = await loadPublicQuestions(supabase, id);
+    const deadline = personalDeadline(startedAt, test.duration_minutes);
+    const questions = await loadPublicQuestions(id);
     return NextResponse.json({
       resumed: false,
-      started_at: created.started_at,
+      started_at: startedAt,
       deadline: new Date(deadline).toISOString(),
       answers: [],
       questions,

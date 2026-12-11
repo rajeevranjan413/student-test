@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireTeacher } from "@/utils/auth";
-import { createAdminClient } from "@/utils/supabase/admin";
+import { byOrderThenCreated, col, newId, nowIso, toIso } from "@/utils/db";
 import { notifyBatchStudents } from "@/utils/push";
+import { batchNames } from "@/utils/studentTests";
 
 type IncomingOption = { key: string; text: string };
 type IncomingQuestion = {
@@ -27,60 +28,41 @@ function bad(message: string, status = 400) {
 
 // How many students have started/finished this test. Used to decide hard-delete vs
 // archive, and to lock question edits once attempts exist.
-async function attemptCount(
-  supabase: Awaited<ReturnType<typeof requireTeacher>>["supabase"],
-  quizId: string
-) {
-  const { count, error } = await supabase
-    .from("quiz_attempts")
-    .select("id", { count: "exact", head: true })
-    .eq("quiz_id", quizId);
-  if (error) throw error;
-  return count ?? 0;
+async function attemptCount(quizId: string) {
+  return (await col("quiz_attempts")).countDocuments({ quiz_id: quizId });
 }
 
-// GET /api/tests/[id] — full test + its questions (incl. answer columns) for the
+/** The quiz if it exists and belongs to this teacher, else null (callers 404). */
+async function ownedQuiz(id: string, teacherId: string) {
+  const quiz = await (await col("quizzes")).findOne({ _id: id });
+  return quiz && quiz.teacher_id === teacherId ? quiz : null;
+}
+
+// GET /api/tests/[id] — full test + its questions (incl. answer fields) for the
 // edit form. Teacher-only; a test that isn't the caller's returns 404 (no leak).
-// Answer columns are SELECT-revoked from the browser JWT (F10), so questions are
-// read through the service-role client.
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await requireTeacher();
+    const { user } = await requireTeacher();
     const { id } = await params;
 
-    const { data: quiz, error: quizErr } = await supabase
-      .from("quizzes")
-      .select(
-        "id, title, scheduled_at, duration_minutes, total_questions, marks_per_question, negative_marking, passing_marks, status, is_published, teacher_id, batch_id, batches(name)"
-      )
-      .eq("id", id)
-      .maybeSingle();
-    if (quizErr) throw quizErr;
-    if (!quiz || quiz.teacher_id !== user.id)
-      return bad("Test not found.", 404);
+    const quiz = await ownedQuiz(id, user.id);
+    if (!quiz) return bad("Test not found.", 404);
 
-    const batches = quiz.batches as { name?: string } | { name?: string }[] | null;
-    const batchName = Array.isArray(batches) ? batches[0]?.name : batches?.name;
-
-    // Answer columns need the service role (column-revoked from authenticated).
-    const admin = createAdminClient();
-    const { data: questions, error: qErr } = await admin
-      .from("questions")
-      .select("id, question_text, options, correct_answer, explanation, difficulty, order")
-      .eq("quiz_id", id)
-      .order("order", { ascending: true });
-    if (qErr) throw qErr;
-
-    const attempts = await attemptCount(supabase, id);
+    const [names, questions, attempts] = await Promise.all([
+      batchNames([quiz.batch_id as string]),
+      (await col("questions")).find({ quiz_id: id }).toArray(),
+      attemptCount(id),
+    ]);
+    questions.sort(byOrderThenCreated);
 
     return NextResponse.json({
-      id: quiz.id,
+      id: quiz._id,
       title: quiz.title,
       batch_id: quiz.batch_id,
-      batch_name: batchName ?? null,
+      batch_name: names.get(quiz.batch_id as string) ?? null,
       scheduled_at: quiz.scheduled_at ?? null,
       duration_minutes: quiz.duration_minutes ?? 30,
       total_questions: quiz.total_questions ?? null,
@@ -91,8 +73,8 @@ export async function GET(
       attempt_count: attempts,
       // Questions can only be replaced while nobody has attempted the test.
       questions_editable: attempts === 0,
-      questions: (questions ?? []).map((q) => ({
-        uid: q.id as string,
+      questions: questions.map((q) => ({
+        uid: q._id,
         text: q.question_text as string,
         options: (q.options as IncomingOption[]) ?? [],
         correctOptionKey: q.correct_answer as string,
@@ -112,7 +94,7 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await requireTeacher();
+    const { user } = await requireTeacher();
     const { id } = await params;
     const body = await request.json();
     const {
@@ -142,66 +124,35 @@ export async function PUT(
     // --- Validation ---
     if (!title?.trim()) return bad("A test title is required.");
     if (!batchId) return bad("A batch must be selected.");
-    if (!scheduledAt) return bad("A scheduled date & time is required.");
+    const scheduledIso = toIso(scheduledAt);
+    if (!scheduledIso) return bad("A scheduled date & time is required.");
     if (status && !["draft", "published", "closed"].includes(status))
       return bad("Invalid status.");
 
     // Confirm the test exists and belongs to this teacher (404, don't leak).
-    const { data: quiz, error: quizErr } = await supabase
-      .from("quizzes")
-      .select("id, teacher_id")
-      .eq("id", id)
-      .maybeSingle();
-    if (quizErr) throw quizErr;
-    if (!quiz || quiz.teacher_id !== user.id) return bad("Test not found.", 404);
+    if (!(await ownedQuiz(id, user.id))) return bad("Test not found.", 404);
 
     // A changed batch must also belong to this teacher (no cross-teacher writes).
-    const { data: batch, error: batchErr } = await supabase
-      .from("batches")
-      .select("id, teacher_id")
-      .eq("id", batchId)
-      .single();
-    if (batchErr || !batch) return bad("Selected batch was not found.", 404);
+    const batch = await (await col("batches")).findOne(
+      { _id: batchId },
+      { projection: { teacher_id: 1 } }
+    );
+    if (!batch) return bad("Selected batch was not found.", 404);
     if (batch.teacher_id !== user.id)
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-    const nextStatus = status ?? "draft";
-    const publish = nextStatus !== "draft";
-
-    // --- Update the test settings ---
-    const { data: updated, error: updErr } = await supabase
-      .from("quizzes")
-      .update({
-        title: title.trim(),
-        batch_id: batchId,
-        scheduled_at: scheduledAt,
-        duration_minutes: durationMinutes ?? 30,
-        total_questions: totalQuestions ?? null,
-        marks_per_question: marksPerQuestion ?? 1,
-        negative_marking: negativeMarking ?? 0,
-        passing_marks: passingMarks ?? null,
-        status: nextStatus,
-        is_published: publish,
-      })
-      .eq("id", id)
-      .select("id, status")
-      .single();
-    if (updErr) throw updErr;
-
-    // --- Optionally replace the question set ---
+    // Validate a replacement question set BEFORE writing anything.
     if (Array.isArray(questions)) {
       if (questions.length === 0)
         return bad("A test must keep at least one question.");
 
       // Guard: editing questions after students have attempted would corrupt scores.
-      const attempts = await attemptCount(supabase, id);
-      if (attempts > 0)
+      if ((await attemptCount(id)) > 0)
         return bad(
           "This test already has attempts — its questions can no longer be edited.",
           409
         );
 
-      // Validate each question before touching the DB.
       for (const q of questions) {
         if (!q.text?.trim()) return bad("Every question needs text.");
         if (!Array.isArray(q.options) || q.options.length !== 4)
@@ -211,25 +162,49 @@ export async function PUT(
         if (!q.options.some((o) => o.key === q.correctOptionKey))
           return bad("Each question needs a valid correct option.");
       }
+    }
 
-      // Replace: delete-all-then-insert (mirrors the POST insert shape).
-      const { error: delErr } = await supabase
-        .from("questions")
-        .delete()
-        .eq("quiz_id", id);
-      if (delErr) throw delErr;
+    const nextStatus = status ?? "draft";
+    const publish = nextStatus !== "draft";
+    const now = nowIso();
 
-      const rows = questions.map((q, i) => ({
-        quiz_id: id,
-        question_text: q.text.trim(),
-        options: q.options,
-        correct_answer: q.correctOptionKey,
-        explanation: q.explanation ?? null,
-        difficulty: q.difficulty ?? null,
-        order: i,
-      }));
-      const { error: insErr } = await supabase.from("questions").insert(rows);
-      if (insErr) throw insErr;
+    // --- Update the test settings ---
+    await (await col("quizzes")).updateOne(
+      { _id: id },
+      {
+        $set: {
+          title: title.trim(),
+          batch_id: batchId,
+          scheduled_at: scheduledIso,
+          duration_minutes: durationMinutes ?? 30,
+          total_questions: totalQuestions ?? null,
+          marks_per_question: marksPerQuestion ?? 1,
+          negative_marking: negativeMarking ?? 0,
+          passing_marks: passingMarks ?? null,
+          status: nextStatus,
+          is_published: publish,
+          updated_at: now,
+        },
+      }
+    );
+
+    // --- Optionally replace the question set (delete-all-then-insert) ---
+    if (Array.isArray(questions)) {
+      const questionsCol = await col("questions");
+      await questionsCol.deleteMany({ quiz_id: id });
+      await questionsCol.insertMany(
+        questions.map((q, i) => ({
+          _id: newId(),
+          quiz_id: id,
+          question_text: q.text.trim(),
+          options: q.options,
+          correct_answer: q.correctOptionKey,
+          explanation: q.explanation ?? null,
+          difficulty: q.difficulty ?? null,
+          order: i,
+          created_at: now,
+        }))
+      );
     }
 
     // Notify enrolled students when a test becomes published (F15; best-effort).
@@ -245,46 +220,36 @@ export async function PUT(
       });
     }
 
-    return NextResponse.json({ id: updated.id, status: updated.status });
+    return NextResponse.json({ id, status: nextStatus });
   } catch (error) {
     return handleError(error);
   }
 }
 
-// DELETE /api/tests/[id] — teacher-only. Hard-delete a test with no attempts (its
-// questions cascade); soft-delete (archive) one that has attempts so results and
+// DELETE /api/tests/[id] — teacher-only. Hard-delete a test with no attempts (and
+// its questions); soft-delete (archive) one that has attempts so results and
 // leaderboard history survive (D22).
 export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await requireTeacher();
+    const { user } = await requireTeacher();
     const { id } = await params;
 
-    const { data: quiz, error: quizErr } = await supabase
-      .from("quizzes")
-      .select("id, teacher_id")
-      .eq("id", id)
-      .maybeSingle();
-    if (quizErr) throw quizErr;
-    if (!quiz || quiz.teacher_id !== user.id) return bad("Test not found.", 404);
+    if (!(await ownedQuiz(id, user.id))) return bad("Test not found.", 404);
 
-    const attempts = await attemptCount(supabase, id);
-
-    if (attempts > 0) {
+    const quizzesCol = await col("quizzes");
+    if ((await attemptCount(id)) > 0) {
       // Preserve history — archive instead of destroying.
-      const { error } = await supabase
-        .from("quizzes")
-        .update({ archived_at: new Date().toISOString() })
-        .eq("id", id);
-      if (error) throw error;
+      const now = nowIso();
+      await quizzesCol.updateOne({ _id: id }, { $set: { archived_at: now, updated_at: now } });
       return NextResponse.json({ archived: true });
     }
 
-    // No attempts — safe to hard-delete (questions cascade on delete).
-    const { error } = await supabase.from("quizzes").delete().eq("id", id);
-    if (error) throw error;
+    // No attempts — safe to hard-delete the test and its questions.
+    await (await col("questions")).deleteMany({ quiz_id: id });
+    await quizzesCol.deleteOne({ _id: id });
     return NextResponse.json({ deleted: true });
   } catch (error) {
     return handleError(error);
