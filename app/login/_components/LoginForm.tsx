@@ -3,14 +3,15 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Mail, Lock, Loader2, ArrowLeft, GraduationCap, Presentation, Clock, ShieldOff } from "lucide-react";
+import { ArrowLeft, Clock, Lock, Mail, Phone, ShieldOff } from "lucide-react";
+import { AuthShell, Field, Notice, PasswordField, SubmitButton } from "@/components/auth/AuthUI";
 
 type Role = "student" | "teacher";
 
-const ROLE_ICON = { student: GraduationCap, teacher: Presentation } as const;
-
 /** Why a correct password still didn't sign the student in (D39). */
 type AccountState = { kind: "pending" | "deactivated"; name: string | null };
+
+const CENTER_TEL = "tel:+917870579213";
 
 /**
  * Single-purpose sign-in form. The role is fixed by which page renders it
@@ -31,7 +32,6 @@ export function LoginForm({
   showRegister?: boolean;
 }) {
   const router = useRouter();
-  const Icon = ROLE_ICON[role];
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -62,8 +62,7 @@ export function LoginForm({
 
       // The server has already confirmed the role matches this door; use the
       // returned role to pick the destination dashboard.
-      const destination = data.role === "teacher" ? "/admin" : "/student";
-      router.push(destination);
+      router.push(data.role === "teacher" ? "/admin" : "/student");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to login");
@@ -84,135 +83,126 @@ export function LoginForm({
     );
 
   return (
-    <div className="min-h-[100dvh] flex flex-col items-center justify-start sm:justify-center px-4 py-6 sm:p-6 bg-gray-50 dark:bg-[#09090b] transition-colors duration-300">
-      <div className="w-full max-w-md bg-background rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-5 sm:p-8">
-        <Link href="/login" className="inline-flex items-center text-sm text-gray-500 hover:text-primary mb-6 transition-colors">
-          <ArrowLeft className="h-4 w-4 mr-2" />
-          Back
-        </Link>
+    <AuthShell
+      title={title}
+      subtitle={subtitle}
+      back={{ href: "/login", label: "Back" }}
+      photo={role === "teacher" ? "/home/site/stage-group.jpg" : "/home/site/classroom-full.jpg"}
+    >
+      {error && <Notice tone="error">{error}</Notice>}
 
-        <div className="text-center mb-6 sm:mb-8">
-          <div className="mx-auto h-12 w-12 bg-primary/10 text-primary rounded-full flex items-center justify-center mb-4">
-            <Icon className="h-6 w-6" />
-          </div>
-          <h1 className="text-2xl font-bold text-foreground">{title}</h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">{subtitle}</p>
-        </div>
+      <form onSubmit={handleLogin} className="space-y-4">
+        <Field
+          label="Email"
+          icon={<Mail />}
+          type="email"
+          required
+          autoComplete="email"
+          inputMode="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="you@example.com"
+        />
+        <PasswordField
+          label="Password"
+          icon={<Lock />}
+          required
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="Your password"
+        />
 
-        {error && (
-          <div className="mb-6 p-3 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 text-sm rounded-lg border border-red-200 dark:border-red-800">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleLogin} className="space-y-5">
-          <div>
-            <label className="block text-sm font-medium text-foreground mb-1.5">Email</label>
-            <div className="relative">
-              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-gray-400" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 text-base sm:text-sm bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-foreground"
-                placeholder="Enter your email"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-foreground mb-1.5">Password</label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-gray-400" />
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 text-base sm:text-sm bg-transparent border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-foreground"
-                placeholder="Enter your password"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full flex items-center justify-center py-3 sm:py-2.5 px-4 bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg font-medium transition-colors disabled:opacity-70"
-          >
-            {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : "Sign In"}
-          </button>
-        </form>
-
-        {showRegister && (
-          <p className="mt-6 text-center text-sm text-gray-500 dark:text-gray-400">
-            Don&apos;t have an account?{" "}
-            <Link href="/signup" className="font-medium text-primary hover:underline">
-              Register here
-            </Link>
+        {role === "student" && (
+          <p className="text-right text-sm">
+            <a href={CENTER_TEL} className="font-medium text-slate-500 hover:text-blue-700">
+              Forgot password? Call the center
+            </a>
           </p>
         )}
 
-        {role === "teacher" && (
-          <p className="mt-6 text-center text-sm text-gray-500 dark:text-gray-400">
+        <div className="pt-1">
+          <SubmitButton loading={loading}>Sign in</SubmitButton>
+        </div>
+      </form>
+
+      {showRegister && (
+        <p className="mt-8 text-center text-sm text-slate-500">
+          New student?{" "}
+          <Link href="/signup" className="font-semibold text-blue-700 hover:underline">
+            Request an account
+          </Link>
+        </p>
+      )}
+
+      <p className={`${showRegister ? "mt-3" : "mt-8"} text-center text-sm text-slate-500`}>
+        {role === "teacher" ? (
+          <>
             Not a teacher?{" "}
-            <Link href="/login/student" className="font-medium text-primary hover:underline">
+            <Link href="/login/student" className="font-semibold text-blue-700 hover:underline">
               Student login
             </Link>
-          </p>
+          </>
+        ) : (
+          <>
+            Are you a teacher?{" "}
+            <Link href="/login/teacher" className="font-semibold text-blue-700 hover:underline">
+              Teacher login
+            </Link>
+          </>
         )}
-      </div>
-    </div>
+      </p>
+    </AuthShell>
   );
 }
 
-/** Full-card screens for a pending request vs a deactivated account (D39). */
+/** Full screens for a pending request vs a deactivated account (D39). */
 function AccountStateScreen({ state, onBack }: { state: AccountState; onBack: () => void }) {
   const pending = state.kind === "pending";
   const first = state.name?.split(" ")[0];
   return (
-    <div className="min-h-[100dvh] flex flex-col items-center justify-start sm:justify-center px-4 py-6 sm:p-6 bg-gray-50 dark:bg-[#09090b] transition-colors duration-300">
-      <div
-        className={`w-full max-w-md bg-background rounded-2xl border shadow-sm p-5 sm:p-8 text-center ${
-          pending ? "border-amber-200 dark:border-amber-900/60" : "border-red-200 dark:border-red-900/60"
-        }`}
-      >
+    <AuthShell
+      title={pending ? `Almost there${first ? `, ${first}` : ""}!` : "Access paused"}
+      subtitle={pending ? "Your account request is being reviewed." : "Your account is currently deactivated."}
+      back={null}
+    >
+      <div className="text-center">
         <div
-          className={`mx-auto h-14 w-14 rounded-full flex items-center justify-center mb-4 ${
-            pending
-              ? "bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400"
-              : "bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400"
+          className={`mx-auto flex h-16 w-16 items-center justify-center rounded-2xl ${
+            pending ? "bg-amber-100 text-amber-600" : "bg-red-100 text-red-600"
           }`}
         >
-          {pending ? <Clock className="h-7 w-7" /> : <ShieldOff className="h-7 w-7" />}
+          {pending ? <Clock className="h-8 w-8" /> : <ShieldOff className="h-8 w-8" />}
         </div>
         <span
-          className={`inline-block rounded-full px-3 py-1 text-xs font-semibold mb-3 ${
-            pending
-              ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
-              : "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300"
+          className={`mt-4 inline-block rounded-full px-3 py-1 text-xs font-bold ${
+            pending ? "bg-amber-100 text-amber-800" : "bg-red-100 text-red-800"
           }`}
         >
           {pending ? "Account request pending" : "Account deactivated"}
         </span>
-        <h1 className="text-2xl font-bold text-foreground">
-          {pending ? `Almost there${first ? `, ${first}` : ""}!` : "Access paused"}
-        </h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-3">
+        <p className="mt-4 text-[15px] leading-relaxed text-slate-600">
           {pending
-            ? "Your email is verified and your registration request is with the center. You can sign in as soon as the admin reviews and approves your details."
-            : "Your student account has been deactivated by the center. Please contact the center office to have it reactivated."}
+            ? "Your email is verified and your request is with the center. You can sign in as soon as the admin approves your details."
+            : "The center has deactivated your student account. Please contact the center office to have it reactivated."}
         </p>
+      </div>
+
+      <div className="mt-8 space-y-3">
+        <a
+          href={CENTER_TEL}
+          className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 text-base font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:bg-blue-700"
+        >
+          <Phone className="h-5 w-5" /> Call the center
+        </a>
         <button
           type="button"
           onClick={onBack}
-          className="mt-6 inline-flex w-full items-center justify-center py-3 sm:py-2.5 px-4 border border-gray-300 dark:border-gray-700 text-foreground hover:bg-gray-50 dark:hover:bg-gray-800/50 rounded-lg font-medium transition-colors"
+          className="flex h-12 w-full items-center justify-center gap-2 rounded-xl text-base font-semibold text-slate-700 ring-1 ring-slate-300 transition hover:bg-slate-50"
         >
-          <ArrowLeft className="h-4 w-4 mr-2" />
-          Back to sign in
+          <ArrowLeft className="h-5 w-5" /> Back to sign in
         </button>
       </div>
-    </div>
+    </AuthShell>
   );
 }

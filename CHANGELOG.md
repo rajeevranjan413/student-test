@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 2026-12-11 — Sign-in & registration redesign (mobile-first)
+
+- New `components/auth/AuthUI.tsx` (AuthShell, Field, PasswordField, SubmitButton,
+  Notice): always light to match the marketing site. Phones get a photo header band
+  (logo, back pill, title) and a white rounded sheet with 48px fields/buttons (16px
+  text — no iOS zoom); desktop gets a split screen (photo left, form right).
+- `/login` ("Welcome back"): two big role cards + a "New here? Register" panel.
+- `/login/student` & `/login/teacher`: show/hide password, autofill hints, "Forgot
+  password? Call the center", cross-links between doors; pending / deactivated
+  screens now include a Call-the-center button.
+- Marketing header: "Teacher login" link on desktop and in the mobile menu.
+- `/signup`: "Step 1 of 2" progress, photo picker row, batches as large tappable
+  cards, password toggle, big one-time-code box with resend timer + spam hint.
+
 ## 2026-12-11 — Marketing home page redesign (`/`)
 
 - Always **light** (explicit colours, `color-scheme: light`), simpler and photo-led:

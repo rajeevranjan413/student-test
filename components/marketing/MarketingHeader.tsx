@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Menu, Phone, Sparkles, X } from "lucide-react";
+import { ArrowRight, GraduationCap, Menu, Phone, Presentation, Sparkles, X } from "lucide-react";
 import { NCMark } from "@/components/layout/NCLogo";
 
 const LINKS = [
@@ -15,7 +15,7 @@ const LINKS = [
 /**
  * Header for the public marketing page (always light): a thin announcement strip,
  * then a sticky bar that gains a shadow once the page scrolls. Desktop shows the
- * section links + Call / Student login / Enroll; phones get a call button and a
+ * section links + Call / Teacher login / Student login / Enroll; phones get a call button and a
  * slide-down menu.
  */
 export function MarketingHeader({ phone, tel }: { phone: string; tel: string }) {
@@ -95,6 +95,12 @@ export function MarketingHeader({ phone, tel }: { phone: string; tel: string }) 
               <Phone className="h-4 w-4 text-blue-600" /> {phone}
             </a>
             <Link
+              href="/login/teacher"
+              className="hidden rounded-full px-3 py-2 text-sm font-semibold text-slate-600 transition hover:text-indigo-700 lg:inline-flex"
+            >
+              Teacher login
+            </Link>
+            <Link
               href="/login/student"
               className="hidden rounded-full px-4 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 transition hover:text-blue-700 hover:ring-blue-300 sm:inline-flex"
             >
@@ -130,7 +136,7 @@ export function MarketingHeader({ phone, tel }: { phone: string; tel: string }) 
         {/* Mobile / tablet menu */}
         <div
           className={`overflow-hidden border-t border-slate-100 bg-white transition-[max-height,opacity] duration-300 lg:hidden ${
-            open ? "max-h-[32rem] opacity-100" : "max-h-0 opacity-0"
+            open ? "max-h-[40rem] opacity-100" : "max-h-0 opacity-0"
           }`}
         >
           <nav className="mx-auto flex max-w-6xl flex-col px-4 pb-6 pt-2 sm:px-6">
@@ -151,12 +157,19 @@ export function MarketingHeader({ phone, tel }: { phone: string; tel: string }) 
                 onClick={close}
                 className="inline-flex items-center justify-center rounded-full px-4 py-3 text-sm font-semibold text-slate-800 ring-1 ring-slate-200"
               >
-                Student login
+                <GraduationCap className="mr-1.5 h-4 w-4 text-blue-600" /> Student login
+              </Link>
+              <Link
+                href="/login/teacher"
+                onClick={close}
+                className="inline-flex items-center justify-center rounded-full px-4 py-3 text-sm font-semibold text-slate-800 ring-1 ring-slate-200"
+              >
+                <Presentation className="mr-1.5 h-4 w-4 text-indigo-600" /> Teacher login
               </Link>
               <Link
                 href="/signup"
                 onClick={close}
-                className="inline-flex items-center justify-center gap-1.5 rounded-full bg-blue-600 px-4 py-3 text-sm font-semibold text-white"
+                className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-full bg-blue-600 px-4 py-3 text-sm font-semibold text-white"
               >
                 Enroll now <ArrowRight className="h-4 w-4" />
               </Link>

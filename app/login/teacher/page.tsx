@@ -4,8 +4,8 @@ export default function TeacherLoginPage() {
   return (
     <LoginForm
       role="teacher"
-      title="Teacher Login"
-      subtitle="Sign in to manage batches and tests"
+      title="Teacher login"
+      subtitle="Manage batches, tests, students and results."
     />
   );
 }
