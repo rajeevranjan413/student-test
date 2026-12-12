@@ -1,55 +1,60 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Alert,
-  App,
-  Avatar,
+  Breadcrumb,
   Button,
   Card,
   Col,
-  Descriptions,
+  Dropdown,
   Empty,
   Flex,
   Grid,
-  Popconfirm,
+  Progress,
+  Result,
   Row,
-  Space,
-  Spin,
-  Statistic,
+  Segmented,
+  Skeleton,
+  Table,
   Tag,
   Typography,
+  theme,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
-  ArrowLeftOutlined,
-  CheckCircleOutlined,
+  CheckCircleFilled,
   CheckOutlined,
-  DeleteOutlined,
+  ClockCircleFilled,
+  CloseCircleFilled,
   EditOutlined,
-  KeyOutlined,
-  StopOutlined,
-  UserOutlined,
+  ExclamationCircleFilled,
+  MinusCircleFilled,
+  MoreOutlined,
+  ReloadOutlined,
+  RightOutlined,
+  SyncOutlined,
 } from "@ant-design/icons";
+import { SetPasswordModal, StudentEditModal } from "@/components/admin/StudentEditModal";
 import {
-  SetPasswordModal,
-  StudentEditModal,
-  patchStudent,
-} from "@/components/admin/StudentEditModal";
+  ContactButtons,
+  StudentAvatar,
+  StudentStatusTags,
+  fmtDate,
+  studentMenuItems,
+  useStudentActions,
+  type StudentLike,
+} from "@/components/admin/students";
+import { fromNow } from "@/components/admin/ui";
+import { useNow } from "@/components/student/useNow";
 import { PageContainer } from "@/components/layout/PageContainer";
-import { ResponsiveTable } from "@/components/layout/ResponsiveTable";
 import { formatBatchTiming } from "@/utils/batch";
 
 const { Title, Text } = Typography;
 
-type Outcome =
-  | "on_time"
-  | "late"
-  | "in_progress"
-  | "expired"
-  | "missed"
-  | "pending";
+type Outcome = "on_time" | "late" | "in_progress" | "expired" | "missed" | "pending";
 
 type HistoryRow = {
   test_id: string;
@@ -91,300 +96,282 @@ type Payload = {
   };
 };
 
-const OUTCOME_TAG: Record<Outcome, { color: string; label: string }> = {
-  on_time: { color: "green", label: "On time" },
-  late: { color: "volcano", label: "Late" },
-  in_progress: { color: "gold", label: "In progress" },
-  expired: { color: "orange", label: "Not submitted" },
-  missed: { color: "red", label: "Missed" },
-  pending: { color: "default", label: "Not started" },
+// Status always ships with an icon + label (never colour alone).
+const OUTCOME: Record<Outcome, { color: string; label: string; icon: React.ReactNode }> = {
+  on_time: { color: "green", label: "On time", icon: <CheckCircleFilled /> },
+  late: { color: "orange", label: "Late", icon: <ClockCircleFilled /> },
+  in_progress: { color: "blue", label: "In progress", icon: <SyncOutlined /> },
+  expired: { color: "orange", label: "Not submitted", icon: <ExclamationCircleFilled /> },
+  missed: { color: "red", label: "Missed", icon: <CloseCircleFilled /> },
+  pending: { color: "default", label: "Not started", icon: <MinusCircleFilled /> },
 };
 
-function fmt(dt: string | null) {
-  return dt ? new Date(dt).toLocaleString() : "—";
-}
+type HistoryFilter = "all" | "submitted" | "late" | "missed" | "open";
+const inFilter = (r: HistoryRow, f: HistoryFilter) =>
+  f === "all"
+    ? true
+    : f === "submitted"
+      ? r.outcome === "on_time" || r.outcome === "late"
+      : f === "late"
+        ? r.outcome === "late"
+        : f === "missed"
+          ? r.outcome === "missed"
+          : r.outcome === "pending" || r.outcome === "in_progress" || r.outcome === "expired";
 
-export default function StudentDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+/**
+ * Admin student detail (F5 / F19, refreshed in F24): profile header with contact +
+ * actions, details and batches, a KPI row with meters, and a filterable test history.
+ * Shares avatar, status tags and actions with the Students list (D44).
+ */
+export default function StudentDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
-  const { message } = App.useApp();
+  const now = useNow();
+  const { token } = theme.useToken();
+  const isDesktop = Grid.useBreakpoint().md ?? true;
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const isDesktop = Grid.useBreakpoint().md ?? true;
+  const [reloadKey, setReloadKey] = useState(0);
   const [editOpen, setEditOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
-
-  const approve = async () => {
-    setBusy(true);
-    try {
-      await patchStudent(id, { status: "approved" });
-      setData((prev) =>
-        prev ? { ...prev, student: { ...prev.student, status: "approved" } } : prev
-      );
-      message.success("Request approved — the student can sign in now.");
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : "Approve failed");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const setActive = async (active: boolean) => {
-    setBusy(true);
-    try {
-      const res = await fetch(`/api/students/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ active }),
-      });
-      if (!res.ok)
-        throw new Error((await res.json().catch(() => ({}))).error ?? "Update failed");
-      setData((prev) =>
-        prev ? { ...prev, student: { ...prev.student, active } } : prev
-      );
-      message.success(active ? "Student activated." : "Student deactivated.");
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : "Update failed");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const remove = async () => {
-    setBusy(true);
-    try {
-      const res = await fetch(`/api/students/${id}`, { method: "DELETE" });
-      if (!res.ok)
-        throw new Error((await res.json().catch(() => ({}))).error ?? "Delete failed");
-      message.success("Student deleted.");
-      router.push("/admin/students");
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : "Delete failed");
-      setBusy(false);
-    }
-  };
+  const [filter, setFilter] = useState<HistoryFilter>("all");
 
   useEffect(() => {
     (async () => {
       try {
         const res = await fetch(`/api/students/${id}`);
         if (!res.ok) {
-          setError(
-            (await res.json().catch(() => ({}))).error ?? "Failed to load student."
-          );
+          setError((await res.json().catch(() => ({}))).error ?? "Failed to load student.");
           return;
         }
         setData(await res.json());
+        setError(null);
       } catch {
-        setError("Failed to load student.");
+        setError("Failed to load student. Check your connection.");
       } finally {
         setLoading(false);
       }
     })();
-  }, [id]);
+  }, [id, reloadKey]);
+
+  const { busyId, approve, runMenu } = useStudentActions({
+    onUpdated: useCallback(
+      (_: string, patch: Partial<StudentLike>) =>
+        setData((prev) => (prev ? { ...prev, student: { ...prev.student, ...patch } } : prev)),
+      []
+    ),
+    onRemoved: useCallback(() => router.push("/admin/students"), [router]),
+  });
+
+  const history = useMemo(
+    () =>
+      [...(data?.history ?? [])].sort(
+        (a, b) => Date.parse(b.scheduled_at ?? "0") - Date.parse(a.scheduled_at ?? "0")
+      ),
+    [data]
+  );
+  const visible = history.filter((r) => inFilter(r, filter));
+  const lastTest = history.reduce<string | null>(
+    (m, r) => (r.submitted_at && (!m || r.submitted_at > m) ? r.submitted_at : m),
+    null
+  );
+
+  // Score meter: blue fill on a lighter blue track; red on light red when failed.
+  const scoreMeter = (r: HistoryRow, width?: number) =>
+    r.percent == null ? (
+      <Text type="secondary">—</Text>
+    ) : (
+      <Flex align="center" gap={8} style={{ minWidth: width ?? 150 }}>
+        <Progress
+          percent={Math.max(0, r.percent)}
+          showInfo={false}
+          size="small"
+          strokeColor={r.passed === false ? token.colorError : token.colorPrimary}
+          trailColor={r.passed === false ? token.colorErrorBg : token.colorPrimaryBg}
+          style={{ flex: 1, margin: 0 }}
+        />
+        <Text style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+          {r.score}/{r.max_score}
+        </Text>
+      </Flex>
+    );
+
+  const outcomeTag = (o: Outcome) => (
+    <Tag color={OUTCOME[o].color} icon={OUTCOME[o].icon} style={{ marginInlineEnd: 0 }}>
+      {OUTCOME[o].label}
+    </Tag>
+  );
+  const resultTag = (r: HistoryRow) =>
+    r.passed == null ? null : (
+      <Tag
+        color={r.passed ? "green" : "red"}
+        icon={r.passed ? <CheckCircleFilled /> : <CloseCircleFilled />}
+        style={{ marginInlineEnd: 0 }}
+      >
+        {r.passed ? "Pass" : "Fail"}
+      </Tag>
+    );
 
   const columns: ColumnsType<HistoryRow> = [
     {
       title: "Test",
-      dataIndex: "title",
       key: "title",
-      render: (t: string, r) => (
+      render: (_, r) => (
         <div>
-          <Text strong>{t}</Text>
+          <Text strong>{r.title}</Text>
           {r.batch_name && (
-            <div>
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                {r.batch_name}
-              </Text>
-            </div>
+            <Text type="secondary" style={{ display: "block", fontSize: 12 }}>
+              {r.batch_name}
+            </Text>
           )}
         </div>
       ),
     },
     {
       title: "Scheduled",
-      dataIndex: "scheduled_at",
       key: "scheduled_at",
-      render: fmt,
-      sorter: (a, b) =>
-        (a.scheduled_at ? Date.parse(a.scheduled_at) : 0) -
-        (b.scheduled_at ? Date.parse(b.scheduled_at) : 0),
+      render: (_, r) => fmtDate(r.scheduled_at),
     },
-    {
-      title: "Status",
-      dataIndex: "outcome",
-      key: "outcome",
-      filters: (Object.keys(OUTCOME_TAG) as Outcome[]).map((o) => ({
-        text: OUTCOME_TAG[o].label,
-        value: o,
-      })),
-      onFilter: (v, r) => r.outcome === v,
-      render: (o: Outcome) => {
-        const t = OUTCOME_TAG[o];
-        return <Tag color={t.color}>{t.label}</Tag>;
-      },
-    },
+    { title: "Status", key: "outcome", render: (_, r) => outcomeTag(r.outcome) },
     {
       title: "Submitted",
-      dataIndex: "submitted_at",
       key: "submitted_at",
-      render: fmt,
+      render: (_, r) => (r.submitted_at ? fmtDate(r.submitted_at) : <Text type="secondary">—</Text>),
     },
-    {
-      title: "Score",
-      key: "score",
-      align: "right",
-      render: (_, r) =>
-        r.score == null || r.max_score == null ? (
-          <Text type="secondary">—</Text>
-        ) : (
-          <span>
-            {r.score} / {r.max_score}
-            {r.percent != null && (
-              <Text type="secondary" style={{ marginLeft: 6, fontSize: 12 }}>
-                ({r.percent}%)
-              </Text>
-            )}
-          </span>
-        ),
-      sorter: (a, b) => (a.score ?? -1) - (b.score ?? -1),
-    },
-    {
-      title: "Result",
-      key: "passed",
-      render: (_, r) =>
-        r.passed == null ? (
-          <Text type="secondary">—</Text>
-        ) : (
-          <Tag color={r.passed ? "green" : "red"}>{r.passed ? "Pass" : "Fail"}</Tag>
-        ),
-    },
+    { title: "Score", key: "score", render: (_, r) => scoreMeter(r) },
+    { title: "Result", key: "passed", render: (_, r) => resultTag(r) ?? <Text type="secondary">—</Text> },
   ];
 
+  // ---------- states ----------
   if (loading)
     return (
-      <Flex justify="center" style={{ padding: 64 }}>
-        <Spin size="large" />
-      </Flex>
+      <PageContainer>
+        <Card style={{ marginBottom: 16 }}>
+          <Skeleton active avatar={{ size: 72 }} paragraph={{ rows: 2 }} />
+        </Card>
+        <Row gutter={[16, 16]}>
+          {[0, 1, 2, 3].map((i) => (
+            <Col key={i} xs={12} lg={6}>
+              <Card>
+                <Skeleton active title={false} paragraph={{ rows: 2 }} />
+              </Card>
+            </Col>
+          ))}
+        </Row>
+      </PageContainer>
     );
 
   if (error || !data)
     return (
       <PageContainer>
-        <Button
-          icon={<ArrowLeftOutlined />}
-          onClick={() => router.push("/admin/students")}
-          style={{ marginBottom: 16 }}
-        >
-          Back to students
-        </Button>
         <Card>
-          <Empty description={error ?? "Student not available."} />
+          <Result
+            status="warning"
+            title="Couldn't open this student"
+            subTitle={error ?? "They may have been removed."}
+            extra={
+              <Flex gap={8} justify="center" wrap>
+                <Button
+                  type="primary"
+                  icon={<ReloadOutlined />}
+                  onClick={() => {
+                    setLoading(true);
+                    setError(null);
+                    setReloadKey((k) => k + 1);
+                  }}
+                >
+                  Try again
+                </Button>
+                <Button onClick={() => router.push("/admin/students")}>Back to students</Button>
+              </Flex>
+            }
+          />
         </Card>
       </PageContainer>
     );
 
-  const { student, batches, history, summary } = data;
+  const { student, batches, summary } = data;
   const pending = student.status === "pending";
+  const completion = summary.assigned ? Math.round((summary.submitted / summary.assigned) * 100) : 0;
+  const count = (f: HistoryFilter) => history.filter((r) => inFilter(r, f)).length;
+
+  const actions = (
+    <Flex gap={8} wrap style={isDesktop ? undefined : { width: "100%" }}>
+      {pending && (
+        <Button
+          type="primary"
+          icon={<CheckOutlined />}
+          loading={busyId === student.id}
+          onClick={() => approve(student)}
+          block={!isDesktop}
+          size={isDesktop ? "middle" : "large"}
+        >
+          Approve
+        </Button>
+      )}
+      <Button icon={<EditOutlined />} onClick={() => setEditOpen(true)} style={isDesktop ? undefined : { flex: 1 }}>
+        Edit details
+      </Button>
+      <Dropdown
+        trigger={["click"]}
+        menu={{
+          items: studentMenuItems(student, { includeEdit: false }),
+          onClick: ({ key }) =>
+            runMenu(key, student, { edit: () => setEditOpen(true), password: () => setPasswordOpen(true) }),
+        }}
+      >
+        <Button icon={<MoreOutlined />} loading={busyId === student.id} style={isDesktop ? undefined : { flex: 1 }}>
+          More
+        </Button>
+      </Dropdown>
+    </Flex>
+  );
+
+  const kpi = (label: string, value: React.ReactNode, extra?: React.ReactNode) => (
+    <Card styles={{ body: { padding: 16 } }} style={{ height: "100%" }}>
+      <Text type="secondary" style={{ fontSize: 13 }}>
+        {label}
+      </Text>
+      <div style={{ fontSize: 28, fontWeight: 700, lineHeight: 1.2, letterSpacing: "-0.02em" }}>{value}</div>
+      {extra}
+    </Card>
+  );
 
   return (
     <PageContainer>
-      <Button
-        type="text"
-        icon={<ArrowLeftOutlined />}
-        onClick={() => router.push("/admin/students")}
-        style={{ marginBottom: 8, paddingLeft: 0 }}
-      >
-        Students
-      </Button>
+      <Breadcrumb
+        style={{ marginBottom: 12 }}
+        items={[
+          { title: <Link href="/admin/students">Students</Link> },
+          { title: student.full_name ?? "Student" },
+        ]}
+      />
 
-      <Flex
-        align="center"
-        justify="space-between"
-        gap={12}
-        wrap
-        style={{ margin: "0 0 16px" }}
-      >
-        <Space align="center" size={12} wrap>
-          <Avatar size={56} src={student.avatar ?? undefined} icon={<UserOutlined />} />
-          <Title level={3} style={{ margin: 0 }}>
-            {student.full_name ?? "Student"}
-          </Title>
-          {/* Two independent states (D39): approval of the registration, and active/inactive. */}
-          <Tag color={pending ? "gold" : "blue"}>{pending ? "Pending approval" : "Approved"}</Tag>
-          <Tag color={student.active ? "green" : "red"}>
-            {student.active ? "Active" : "Inactive"}
-          </Tag>
-        </Space>
-        <div
-          style={
-            isDesktop
-              ? { display: "flex", flexWrap: "wrap", gap: 8 }
-              : { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, width: "100%" }
-          }
-        >
-          {pending && (
-            <Button
-              type="primary"
-              icon={<CheckOutlined />}
-              loading={busy}
-              onClick={approve}
-              block={!isDesktop}
-              size={isDesktop ? "middle" : "large"}
-              style={isDesktop ? undefined : { gridColumn: "1 / -1" }}
-            >
-              Approve
-            </Button>
-          )}
-          <Button icon={<EditOutlined />} block={!isDesktop} onClick={() => setEditOpen(true)}>
-            Edit details
-          </Button>
-          <Button icon={<KeyOutlined />} block={!isDesktop} onClick={() => setPasswordOpen(true)}>
-            Set password
-          </Button>
-          {student.active ? (
-            <Button
-              icon={<StopOutlined />}
-              block={!isDesktop}
-              loading={busy}
-              onClick={() => setActive(false)}
-            >
-              Deactivate
-            </Button>
-          ) : (
-            <Button
-              icon={<CheckCircleOutlined />}
-              block={!isDesktop}
-              loading={busy}
-              onClick={() => setActive(true)}
-            >
-              Activate
-            </Button>
-          )}
-          <Popconfirm
-            title={pending ? "Reject this request?" : "Delete this student?"}
-            description={
-              pending
-                ? "The registration request is removed."
-                : "This permanently removes the account and all its history."
-            }
-            okText={pending ? "Reject" : "Delete"}
-            okButtonProps={{ danger: true }}
-            cancelText="Cancel"
-            onConfirm={remove}
-          >
-            <Button danger icon={<DeleteOutlined />} loading={busy} block={!isDesktop}>
-              {pending ? "Reject" : "Delete"}
-            </Button>
-          </Popconfirm>
+      {/* Profile header */}
+      <Card style={{ marginBottom: 16 }} styles={{ body: { padding: "clamp(16px, 3vw, 24px)" } }}>
+        <Flex gap={16} align={isDesktop ? "center" : "flex-start"} wrap justify="space-between">
+          <Flex gap={16} align="center" style={{ minWidth: 0, flex: "1 1 320px" }}>
+            <StudentAvatar student={student} size={isDesktop ? 76 : 60} />
+            <div style={{ minWidth: 0 }}>
+              <Title level={3} style={{ margin: 0 }} ellipsis>
+                {student.full_name ?? "Student"}
+              </Title>
+              <Flex gap={6} wrap style={{ margin: "6px 0" }}>
+                <StudentStatusTags student={student} />
+              </Flex>
+              <Text type="secondary" style={{ fontSize: 13 }}>
+                {pending ? "Requested" : "Joined"} {fromNow(student.created_at, now)} · last test{" "}
+                {fromNow(lastTest, now).toLowerCase()}
+              </Text>
+            </div>
+          </Flex>
+          {actions}
+        </Flex>
+        <div style={{ marginTop: 14 }}>
+          <ContactButtons phone={student.phone} email={student.email} size="middle" />
         </div>
-      </Flex>
+      </Card>
 
       {pending && (
         <Alert
@@ -396,105 +383,215 @@ export default function StudentDetailPage({
         />
       )}
 
-      <Row gutter={[16, 16]}>
-        <Col xs={24} md={14}>
-          <Card size="small" title="Profile">
-            <Descriptions column={1} size="small">
-              <Descriptions.Item label="Email">
-                {student.email ?? "—"}
-              </Descriptions.Item>
-              <Descriptions.Item label="Phone">
-                {student.phone ?? "—"}
-              </Descriptions.Item>
-              <Descriptions.Item label={pending ? "Requested" : "Joined"}>
-                {fmt(student.created_at)}
-              </Descriptions.Item>
-              {student.email_verified_at && (
-                <Descriptions.Item label="Email verified">
-                  {fmt(student.email_verified_at)}
-                </Descriptions.Item>
-              )}
-              {student.approved_at && (
-                <Descriptions.Item label="Approved">{fmt(student.approved_at)}</Descriptions.Item>
-              )}
-              <Descriptions.Item label="Batches">
-                {batches.length === 0 ? (
-                  <Text type="secondary">Not enrolled in any batch.</Text>
+      {/* KPI row — numbers in text colour; state via meters + labels. */}
+      {!pending && (
+        <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
+          <Col xs={12} lg={6}>
+            {kpi("Tests assigned", summary.assigned)}
+          </Col>
+          <Col xs={12} lg={6}>
+            {kpi(
+              "Submitted",
+              <>
+                {summary.submitted}
+                <Text type="secondary" style={{ fontSize: 15, fontWeight: 500 }}>
+                  {" "}
+                  / {summary.assigned}
+                </Text>
+              </>,
+              <>
+                <Progress
+                  percent={completion}
+                  showInfo={false}
+                  size="small"
+                  strokeColor={token.colorPrimary}
+                  trailColor={token.colorPrimaryBg}
+                  style={{ margin: "4px 0 0" }}
+                />
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  {summary.on_time} on time · {summary.late} late
+                </Text>
+              </>
+            )}
+          </Col>
+          <Col xs={12} lg={6}>
+            {kpi(
+              "Missed",
+              summary.missed,
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                {summary.missed > 0 ? (
+                  <>
+                    <CloseCircleFilled style={{ color: token.colorError }} /> needs a follow-up
+                  </>
                 ) : (
-                  <Space size={[4, 4]} wrap>
-                    {batches.map((b) => (
-                      <Tag key={b.id}>
-                        {b.name ?? "—"}
-                        {formatBatchTiming(b.start_time, b.end_time)
-                          ? ` · ${formatBatchTiming(b.start_time, b.end_time)}`
-                          : ""}
-                      </Tag>
-                    ))}
-                  </Space>
+                  <>
+                    <CheckCircleFilled style={{ color: token.colorSuccess }} /> none missed
+                  </>
                 )}
-              </Descriptions.Item>
-            </Descriptions>
+              </Text>
+            )}
+          </Col>
+          <Col xs={12} lg={6}>
+            {kpi(
+              "Average score",
+              summary.average_percent != null ? `${summary.average_percent}%` : "—",
+              summary.average_percent != null ? (
+                <Progress
+                  percent={Math.max(0, summary.average_percent)}
+                  showInfo={false}
+                  size="small"
+                  strokeColor={token.colorPrimary}
+                  trailColor={token.colorPrimaryBg}
+                  style={{ margin: "4px 0 0" }}
+                />
+              ) : (
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  No submissions yet
+                </Text>
+              )
+            )}
+          </Col>
+        </Row>
+      )}
+
+      <Row gutter={[16, 16]}>
+        <Col xs={24} md={12}>
+          <Card title="Details" style={{ height: "100%" }} styles={{ body: { padding: "8px 16px" } }}>
+            {[
+              { label: "Email", value: student.email, copy: true },
+              { label: "Phone", value: student.phone, copy: true },
+              { label: pending ? "Requested" : "Joined", value: fmtDate(student.created_at) },
+              { label: "Email verified", value: student.email_verified_at ? fmtDate(student.email_verified_at) : null },
+              { label: "Approved", value: student.approved_at ? fmtDate(student.approved_at) : null },
+            ]
+              .filter((r) => r.value || r.label === "Email" || r.label === "Phone")
+              .map((r, i, arr) => (
+                <Flex
+                  key={r.label}
+                  justify="space-between"
+                  gap={12}
+                  style={{
+                    padding: "10px 0",
+                    borderBottom: i === arr.length - 1 ? "none" : `1px solid ${token.colorSplit}`,
+                  }}
+                >
+                  <Text type="secondary">{r.label}</Text>
+                  <Text
+                    copyable={r.copy && r.value ? { text: r.value } : false}
+                    style={{ textAlign: "right", overflowWrap: "anywhere" }}
+                  >
+                    {r.value ?? "—"}
+                  </Text>
+                </Flex>
+              ))}
           </Card>
         </Col>
-        <Col xs={24} md={10}>
-          <Row gutter={[16, 16]}>
-            <Col xs={12}>
-              <Card size="small">
-                <Statistic title="Assigned" value={summary.assigned} />
-              </Card>
-            </Col>
-            <Col xs={12}>
-              <Card size="small">
-                <Statistic
-                  title="Submitted"
-                  value={summary.submitted}
-                  valueStyle={{ color: "#3f8600" }}
-                />
-              </Card>
-            </Col>
-            <Col xs={12}>
-              <Card size="small">
-                <Statistic
-                  title="Late"
-                  value={summary.late}
-                  valueStyle={{ color: "#d4380d" }}
-                />
-              </Card>
-            </Col>
-            <Col xs={12}>
-              <Card size="small">
-                <Statistic
-                  title="Missed"
-                  value={summary.missed}
-                  valueStyle={{ color: "#cf1322" }}
-                />
-              </Card>
-            </Col>
-            <Col xs={24}>
-              <Card size="small">
-                <Statistic
-                  title="Average"
-                  value={summary.average_percent ?? "—"}
-                  suffix={summary.average_percent != null ? "%" : undefined}
-                />
-              </Card>
-            </Col>
-          </Row>
+        <Col xs={24} md={12}>
+          <Card
+            title={`Batches (${batches.length})`}
+            style={{ height: "100%" }}
+            styles={{ body: { padding: batches.length ? 8 : 24 } }}
+            extra={
+              <Button type="link" onClick={() => setEditOpen(true)} style={{ paddingInline: 0 }}>
+                Change
+              </Button>
+            }
+          >
+            {batches.length === 0 ? (
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Not enrolled in any batch." />
+            ) : (
+              batches.map((b) => {
+                const timing = formatBatchTiming(b.start_time, b.end_time);
+                return (
+                  <Link key={b.id} href={`/admin/batches/${b.id}`} className="adm-link-row">
+                    <span style={{ minWidth: 0, flex: 1 }}>
+                      <Text strong ellipsis style={{ display: "block" }}>
+                        {b.name ?? "Batch"}
+                      </Text>
+                      <Text type="secondary" style={{ fontSize: 12.5 }}>
+                        {timing ?? "No timing set"}
+                      </Text>
+                    </span>
+                    <RightOutlined style={{ color: token.colorTextTertiary, fontSize: 12 }} />
+                  </Link>
+                );
+              })
+            )}
+          </Card>
         </Col>
       </Row>
 
-      <Card title="Test history" style={{ marginTop: 24 }}>
-        <ResponsiveTable
-          rowKey="test_id"
-          columns={columns}
-          dataSource={history}
-          scroll={{ x: "max-content" }}
-          pagination={{ pageSize: 20, hideOnSinglePage: true }}
-          locale={{
-            emptyText: <Empty description="No tests assigned to this student's batches yet." />,
-          }}
-        />
-      </Card>
+      {/* Test history */}
+      {!pending && (
+        <Card title="Test history" style={{ marginTop: 16 }} styles={{ body: { padding: isDesktop ? 0 : 12 } }}>
+          <div className="stu-filter" style={{ padding: isDesktop ? "16px 16px 0" : 0, marginBottom: 12 }}>
+            <Segmented<HistoryFilter>
+              value={filter}
+              onChange={setFilter}
+              options={(
+                [
+                  ["all", "All"],
+                  ["submitted", "Submitted"],
+                  ["late", "Late"],
+                  ["missed", "Missed"],
+                  ["open", "Not done"],
+                ] as [HistoryFilter, string][]
+              ).map(([value, label]) => ({ value, label: `${label} (${count(value)})` }))}
+            />
+          </div>
+          {visible.length === 0 ? (
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description={
+                history.length === 0 ? "No tests assigned to this student's batches yet." : "Nothing in this filter."
+              }
+              style={{ padding: "16px 0 24px" }}
+            />
+          ) : isDesktop ? (
+            <Table<HistoryRow>
+              rowKey="test_id"
+              columns={columns}
+              dataSource={visible}
+              scroll={{ x: "max-content" }}
+              pagination={{ pageSize: 20, hideOnSinglePage: true }}
+              onRow={(r) => ({
+                onClick: () => router.push(`/admin/quizzes/${r.test_id}`),
+                style: { cursor: "pointer" },
+              })}
+            />
+          ) : (
+            <Flex vertical gap={10}>
+              {visible.map((r) => (
+                <Card
+                  key={r.test_id}
+                  size="small"
+                  hoverable
+                  className="tap"
+                  onClick={() => router.push(`/admin/quizzes/${r.test_id}`)}
+                >
+                  <Flex justify="space-between" gap={8} align="flex-start">
+                    <div style={{ minWidth: 0 }}>
+                      <Text strong ellipsis style={{ display: "block" }}>
+                        {r.title}
+                      </Text>
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        {r.batch_name ? `${r.batch_name} · ` : ""}
+                        {fmtDate(r.scheduled_at)}
+                      </Text>
+                    </div>
+                    <Flex gap={4} wrap justify="flex-end">
+                      {outcomeTag(r.outcome)}
+                      {resultTag(r)}
+                    </Flex>
+                  </Flex>
+                  {r.percent != null && <div style={{ marginTop: 8 }}>{scoreMeter(r, 0)}</div>}
+                </Card>
+              ))}
+            </Flex>
+          )}
+        </Card>
+      )}
+
       <StudentEditModal
         key={editOpen ? "open" : "closed"}
         student={{

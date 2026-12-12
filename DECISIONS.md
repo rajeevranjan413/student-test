@@ -1163,3 +1163,19 @@ what needed doing.
   label/value stack — the generic stack buried the actions and contact links.
 - **Tab + drill path persist in `sessionStorage`** (as D42); pending requests still win
   the initial tab so nothing waiting for approval is missed.
+
+## D44 — One student kit for list + detail; KPI tiles without coloured numbers (F24) — DONE
+
+**Context (maintainer request, 2026-12-13):** improve the student detail page and keep
+the two Students screens consistent.
+
+**Decisions:**
+- **Single source for student UI** (`components/admin/students.tsx`): avatar colour,
+  status tags, actions + confirm wording live in one place so the list and detail can't
+  drift (they had already diverged: Popconfirm vs modal, different tag colours).
+- **Stat tiles keep values in text colour**; state is carried by meters, icons and
+  labels (dataviz guidance: text never wears a series/status colour; status always ships
+  with an icon + label). The old page painted numbers green/red.
+- **Meters, not charts:** completion and average score are single ratios → meters with a
+  same-hue lighter track. No trend chart — too few points per student to earn one.
+- **History rows link to the test results page** so the teacher can jump to context.

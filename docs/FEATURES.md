@@ -40,6 +40,7 @@ Feature index:
 | F21 | Student self-service profile (picture, name, phone, email, password) | ✅ |
 | F22 | Admin panel UX refresh (dashboard to-dos, search across batches, remembered drill-downs) | ✅ |
 | F23 | Admin Students page UX refresh (status chips, approve all, CSV, phone cards) | ✅ |
+| F24 | Admin student detail refresh + shared student kit | ✅ |
 
 ---
 
@@ -1419,7 +1420,50 @@ already sees; cells starting with `= + - @` are prefixed with `'` (no formula in
 
 ---
 
+## F24 — Admin student detail refresh + one shared student kit  ✅
+
+**Goal:** a student's page answers "who is this, how are they doing, what do I do"
+at a glance, and the Students list and detail page look and behave identically.
+Presentational only — reuses `GET/PATCH/DELETE /api/students/[id]`. Rationale in
+`DECISIONS.md D44`.
+
+**Shared kit `components/admin/students.tsx`** (used by both pages):
+`StudentAvatar` (photo, else coloured initials — same colour for a student
+everywhere), `StudentStatusTags` (Pending · Active · Inactive, each with icon + label),
+`ContactButtons` (Call / Email), `useStudentActions` (approve, activate/deactivate,
+delete/reject with **one** confirm dialog wording, and the same actions-menu items), and
+`fmtDate`. **Deactivate now asks for confirmation** (it signs the student out); activate
+stays one tap. The list (F23) is refactored onto it.
+
+**UI (antd, `/admin/students/[id]`):**
+- Breadcrumb **Students › Name**; profile header card: large avatar, name, status
+  tags, "Joined 3 mo ago · last test 2 d ago", Call / Email buttons; actions —
+  **Approve** (pending only), **Edit details**, and a **More** menu (Set password,
+  Activate/Deactivate, Delete/Reject) matching the list's menu. Full-width on phones.
+- Pending alert unchanged in meaning.
+- **Details** card (email + phone copyable, joined, email verified, approved) and
+  **Batches** card (each batch with its class timing, linking to the batch).
+- **KPI row** of stat tiles (numbers in normal text colour): Tests assigned ·
+  Submitted with a completion meter and "x on time · y late" · Missed · Average score
+  with a meter. Meters use a lighter track of the same hue.
+- **Test history** with filter tabs + counts (All · Submitted · Late · Missed · Not
+  done), newest first; each row shows status (icon + label), date and a score meter
+  (blue = pass / no pass mark, red = fail, always with the Pass/Fail label). Rows open
+  the test's results page. Phones get stacked cards instead of a table.
+- Skeleton while loading; error state with Retry and Back to students.
+
+**Acceptance:**
+- [x] List and detail share avatar colours, status tags, action wording and menus.
+- [x] Detail shows contact actions, KPI tiles with meters and a filterable history.
+- [x] History rows open the test; phones get cards.
+- [x] `tsc --noEmit`, eslint (changed files), `next build` pass.
+
+**Code:** `components/admin/students.tsx`, `app/(protected)/admin/students/page.tsx`,
+`app/(protected)/admin/students/[id]/page.tsx`.
+
+---
+
 ## Build order (remaining)
 
 Seed data + full verification pass.
-(F2/F3/F4/F5/F6/F7/F8/F9/F10/F12/F13/F14/F16–F23 done; F15 in progress.)
+(F2/F3/F4/F5/F6/F7/F8/F9/F10/F12/F13/F14/F16–F24 done; F15 in progress.)

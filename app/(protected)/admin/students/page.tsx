@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   App,
-  Avatar,
   Badge,
   Button,
   Card,
@@ -23,30 +22,32 @@ import {
   Tooltip,
   Typography,
 } from "antd";
-import type { MenuProps } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
   CheckCircleOutlined,
   CheckOutlined,
   CloseOutlined,
-  DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
-  KeyOutlined,
-  MailOutlined,
   MoreOutlined,
-  PhoneOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
   SearchOutlined,
-  StopOutlined,
   TeamOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { BatchPicker } from "@/components/admin/BatchPicker";
 import { DrillHeader } from "@/components/admin/DrillHeader";
 import { useDrillStack } from "@/components/admin/useDrillStack";
-import { AdminPageHeader, CardGridSkeleton, fromNow, initials } from "@/components/admin/ui";
+import { AdminPageHeader, CardGridSkeleton, fromNow } from "@/components/admin/ui";
+import {
+  ContactButtons,
+  StudentAvatar,
+  StudentStatusTags,
+  fmtDate,
+  studentMenuItems,
+  useStudentActions,
+} from "@/components/admin/students";
 import { useNow } from "@/components/student/useNow";
 import {
   SetPasswordModal,
@@ -89,30 +90,6 @@ type View = { mode: "grid" } | { mode: "batch"; batchId: string; batchName: stri
 type StatusFilter = "all" | "active" | "inactive" | "never" | "quiet";
 
 const TABS: Tab[] = ["requests", "all", "batches"];
-
-function fmt(dt: string | null) {
-  return dt ? new Date(dt).toLocaleString() : "—";
-}
-
-// Avatar fallback colour, stable per student.
-const AVATAR_COLORS = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#14b8a6"];
-function avatarColor(id: string) {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
-  return AVATAR_COLORS[h % AVATAR_COLORS.length];
-}
-
-function StudentAvatar({ r, size = 40 }: { r: StudentRow; size?: number }) {
-  return (
-    <Avatar
-      size={size}
-      src={r.avatar || undefined}
-      style={{ flexShrink: 0, background: r.avatar ? undefined : avatarColor(r.id), fontWeight: 600 }}
-    >
-      {initials(r.full_name)}
-    </Avatar>
-  );
-}
 
 /** CSV cell: quoted, and neutralised if it could be read as a spreadsheet formula. */
 function csvCell(v: unknown): string {
@@ -169,7 +146,6 @@ export default function StudentsPage() {
   const [search, setSearch] = useState("");
   const [batchFilter, setBatchFilter] = useState<string | undefined>();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [editing, setEditing] = useState<StudentRow | null>(null);
   const [passwordFor, setPasswordFor] = useState<StudentRow | null>(null);
@@ -296,22 +272,6 @@ export default function StudentsPage() {
     [scoped, statusFilter, matchStatus]
   );
 
-  const approve = useCallback(
-    async (student: StudentRow) => {
-      setBusyId(student.id);
-      try {
-        await patchStudent(student.id, { status: "approved" });
-        setRows((prev) => prev.map((r) => (r.id === student.id ? { ...r, status: "approved" } : r)));
-        message.success(`${student.full_name ?? "Student"} approved — they can sign in now.`);
-      } catch (err) {
-        message.error(err instanceof Error ? err.message : "Approve failed");
-      } finally {
-        setBusyId(null);
-      }
-    },
-    [message]
-  );
-
   const approveAll = useCallback(() => {
     const list = requests;
     modal.confirm({
@@ -343,108 +303,36 @@ export default function StudentsPage() {
     setRows((prev) => prev.map((r) => (r.id === u.id ? { ...r, ...u } : r)));
   }, []);
 
-  const setActive = useCallback(
-    async (student: StudentRow, active: boolean) => {
-      setBusyId(student.id);
-      try {
-        await patchStudent(student.id, { active });
-        setRows((prev) => prev.map((r) => (r.id === student.id ? { ...r, active } : r)));
-        message.success(
-          `${student.full_name ?? "Student"} ${active ? "activated" : "deactivated"}.`
-        );
-      } catch (err) {
-        message.error(err instanceof Error ? err.message : "Update failed");
-      } finally {
-        setBusyId(null);
-      }
-    },
-    [message]
+  // Shared actions (approve / activate / delete) with the same wording as the detail page.
+  const { busyId, approve, confirmRemove, runMenu } = useStudentActions({
+    onUpdated: useCallback(
+      (id: string, patch: Partial<StudentRow>) =>
+        setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r))),
+      []
+    ),
+    onRemoved: useCallback((id: string) => setRows((prev) => prev.filter((r) => r.id !== id)), []),
+  });
+
+  const actionsMenu = (r: StudentRow) => (
+    // Stop row/card navigation when interacting with the actions menu.
+    <span onClick={(e) => e.stopPropagation()}>
+      <Dropdown
+        trigger={["click"]}
+        menu={{
+          items: studentMenuItems(r),
+          onClick: ({ key, domEvent }) => {
+            domEvent.stopPropagation();
+            runMenu(key, r, { edit: () => setEditing(r), password: () => setPasswordFor(r) });
+          },
+        }}
+      >
+        <Button type="text" icon={<MoreOutlined />} loading={busyId === r.id} aria-label="Student actions" />
+      </Dropdown>
+    </span>
   );
-
-  const remove = useCallback(
-    async (student: StudentRow) => {
-      setBusyId(student.id);
-      try {
-        const res = await fetch(`/api/students/${student.id}`, { method: "DELETE" });
-        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Delete failed");
-        setRows((prev) => prev.filter((r) => r.id !== student.id));
-        message.success(`${student.full_name ?? "Student"} deleted.`);
-      } catch (err) {
-        message.error(err instanceof Error ? err.message : "Delete failed");
-      } finally {
-        setBusyId(null);
-      }
-    },
-    [message]
-  );
-
-  const confirmRemove = useCallback(
-    (student: StudentRow) => {
-      const pending = student.status === "pending";
-      modal.confirm({
-        title: pending
-          ? `Reject ${student.full_name ?? "this"} request?`
-          : `Delete ${student.full_name ?? "this student"}?`,
-        icon: <DeleteOutlined style={{ color: "#ff4d4f" }} />,
-        content: pending
-          ? "The registration request is removed. They can register again with the same email."
-          : "This permanently removes the account and all its enrollments and history. This cannot be undone.",
-        okText: pending ? "Reject" : "Delete",
-        okButtonProps: { danger: true },
-        cancelText: "Cancel",
-        onOk: () => remove(student),
-      });
-    },
-    [modal, remove]
-  );
-
-  const actionsMenu = (r: StudentRow) => {
-    const items: MenuProps["items"] = [
-      { key: "edit", icon: <EditOutlined />, label: "Edit details" },
-      { key: "password", icon: <KeyOutlined />, label: "Set password" },
-      { type: "divider" },
-      r.active
-        ? { key: "deactivate", icon: <StopOutlined />, label: "Deactivate" }
-        : { key: "activate", icon: <CheckCircleOutlined />, label: "Activate" },
-      { type: "divider" },
-      { key: "delete", icon: <DeleteOutlined />, danger: true, label: "Delete" },
-    ];
-    return (
-      // Stop row/card navigation when interacting with the actions menu.
-      <span onClick={(e) => e.stopPropagation()}>
-        <Dropdown
-          trigger={["click"]}
-          menu={{
-            items,
-            onClick: ({ key, domEvent }) => {
-              domEvent.stopPropagation();
-              if (key === "edit") setEditing(r);
-              else if (key === "password") setPasswordFor(r);
-              else if (key === "activate") setActive(r, true);
-              else if (key === "deactivate") setActive(r, false);
-              else if (key === "delete") confirmRemove(r);
-            },
-          }}
-        >
-          <Button type="text" icon={<MoreOutlined />} loading={busyId === r.id} aria-label="Student actions" />
-        </Dropdown>
-      </span>
-    );
-  };
-
-  const statusTag = (r: StudentRow) =>
-    r.active ? (
-      <Tag color="green" style={{ marginInlineEnd: 0 }}>
-        Active
-      </Tag>
-    ) : (
-      <Tag color="red" style={{ marginInlineEnd: 0 }}>
-        Inactive
-      </Tag>
-    );
 
   const activity = (r: StudentRow) => (
-    <Tooltip title={r.last_activity ? fmt(r.last_activity) : "No test attempts yet"}>
+    <Tooltip title={r.last_activity ? fmtDate(r.last_activity) : "No test attempts yet"}>
       <Text type={r.last_activity ? undefined : "secondary"}>{fromNow(r.last_activity, now)}</Text>
     </Tooltip>
   );
@@ -455,7 +343,7 @@ export default function StudentsPage() {
       key: "student",
       render: (_, r) => (
         <Flex align="center" gap={12}>
-          <StudentAvatar r={r} />
+          <StudentAvatar student={r} />
           <div style={{ minWidth: 0 }}>
             <Text strong>{r.full_name ?? "Student"}</Text>
             <Text type="secondary" style={{ display: "block", fontSize: 12 }}>
@@ -498,7 +386,11 @@ export default function StudentsPage() {
     {
       title: "Status",
       key: "active",
-      render: (_, r) => statusTag(r),
+      render: (_, r) => (
+        <Flex gap={4} wrap>
+          <StudentStatusTags student={r} />
+        </Flex>
+      ),
       sorter: (a, b) => Number(a.active) - Number(b.active),
     },
     {
@@ -525,7 +417,7 @@ export default function StudentsPage() {
       key: "student",
       render: (_, r) => (
         <Flex align="center" gap={12}>
-          <StudentAvatar r={r} size={44} />
+          <StudentAvatar student={r} size={44} />
           <div>
             <Text strong>{r.full_name ?? "Student"}</Text>
             <Text type="secondary" style={{ display: "block", fontSize: 12 }}>
@@ -557,7 +449,7 @@ export default function StudentsPage() {
       title: "Requested",
       key: "created_at",
       render: (_, r) => (
-        <Tooltip title={fmt(r.created_at)}>
+        <Tooltip title={fmtDate(r.created_at)}>
           <Text>{fromNow(r.created_at, now)}</Text>
         </Tooltip>
       ),
@@ -594,13 +486,13 @@ export default function StudentsPage() {
           onClick={() => router.push(`/admin/students/${r.id}`)}
         >
           <Flex align="center" gap={12}>
-            <StudentAvatar r={r} size={46} />
+            <StudentAvatar student={r} size={46} />
             <div style={{ minWidth: 0, flex: 1 }}>
               <Flex align="center" gap={6}>
                 <Text strong ellipsis style={{ fontSize: 15, minWidth: 0 }}>
                   {r.full_name ?? "Student"}
                 </Text>
-                {!r.active && statusTag(r)}
+                <StudentStatusTags student={r} hideActive />
               </Flex>
               <Text type="secondary" style={{ fontSize: 12.5 }}>
                 {r.tests_taken} test{r.tests_taken === 1 ? "" : "s"} · {fromNow(r.last_activity, now)}
@@ -617,18 +509,9 @@ export default function StudentsPage() {
               ))}
             </Space>
           )}
-          <Flex gap={8} style={{ marginTop: 10 }} onClick={(e) => e.stopPropagation()}>
-            {r.phone && (
-              <Button size="small" icon={<PhoneOutlined />} href={`tel:${r.phone}`}>
-                Call
-              </Button>
-            )}
-            {r.email && (
-              <Button size="small" icon={<MailOutlined />} href={`mailto:${r.email}`}>
-                Email
-              </Button>
-            )}
-          </Flex>
+          <div style={{ marginTop: 10 }}>
+            <ContactButtons phone={r.phone} email={r.email} />
+          </div>
         </Card>
       ))}
     </Flex>
@@ -639,7 +522,7 @@ export default function StudentsPage() {
       {requests.map((r) => (
         <Card key={r.id} styles={{ body: { padding: 16 } }}>
           <Flex gap={12} align="center" onClick={() => router.push(`/admin/students/${r.id}`)}>
-            <StudentAvatar r={r} size={56} />
+            <StudentAvatar student={r} size={56} />
             <div style={{ minWidth: 0 }}>
               <Text strong style={{ fontSize: 16 }}>
                 {r.full_name ?? "Student"}

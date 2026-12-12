@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 2026-12-13 — Student detail page refresh + consistent Students screens (F24)
+
+- **Student detail:** breadcrumb, profile header (avatar/initials, status tags, "joined
+  … · last test …", Call / Email), Approve · Edit details · More (set password,
+  activate/deactivate, delete/reject); Details card with copyable email/phone; Batches
+  card linking to each batch; KPI tiles (assigned, submitted + completion meter, missed,
+  average score meter); test history with All / Submitted / Late / Missed / Not done
+  filters, score meters, and rows that open the test's results. Phone-friendly cards,
+  skeletons, Retry.
+- **Consistency:** list and detail now share one kit (`components/admin/students.tsx`):
+  same avatar colours, status tags (with icons), action menu and confirm wording.
+  Deactivate now asks for confirmation on both screens.
+
 ## 2026-12-13 — Admin Students page refresh (F23)
 
 - Header shows live counts (students · active · pending) and an **Export CSV** button

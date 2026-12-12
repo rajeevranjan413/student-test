@@ -845,6 +845,23 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 35%, transparent);
 }
 
+/* A whole-row link inside a card (e.g. a student's batches). */
+.adm-link-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  color: inherit;
+  transition: background-color 0.15s ease;
+}
+.adm-link-row:hover,
+.adm-link-row:focus-visible {
+  outline: none;
+  color: inherit;
+  background: var(--muted);
+}
+
 /* Let an antd Badge wrap a full-width card (counts badge on a stat card). */
 .adm-badge-block {
   display: block;
