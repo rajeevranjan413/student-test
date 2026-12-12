@@ -272,6 +272,8 @@ export async function PATCH(
       const password = typeof body.password === "string" ? body.password : "";
       if (password.length < 6) return bad("Password must be at least 6 characters.");
       set.password_hash = await bcrypt.hash(password, 10);
+      // Signs the student out of every existing session (D41).
+      set.password_changed_at = nowIso();
     }
 
     let batchIds: string[] | null = null;

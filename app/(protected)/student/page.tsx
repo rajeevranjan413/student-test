@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ComponentType } from "react";
 import { useRouter } from "next/navigation";
-import { Avatar, Badge, Card, Carousel, Empty, Flex, Skeleton, Tag, Typography } from "antd";
+import { Avatar, Badge, Card, Empty, Flex, Skeleton, Tag, Typography } from "antd";
 import {
   ClockCircleOutlined,
   FileTextOutlined,
@@ -13,6 +13,8 @@ import {
 } from "@ant-design/icons";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PushToggle } from "@/components/pwa/PushToggle";
+import { BannerSlider, type Banner } from "@/components/student/BannerSlider";
+import { DEFAULT_BANNERS } from "@/utils/defaultBanners";
 import { useBatches } from "@/components/providers/BatchProvider";
 import { useNow } from "@/components/student/useNow";
 import type { StudentHomeworkItem } from "@/utils/homework";
@@ -30,21 +32,7 @@ const { Title, Text } = Typography;
  * with F16 alert counts. Purely presentational: every rule lives in the APIs.
  */
 
-type Banner = { url: string; alt: string };
 type Me = { full_name: string | null; avatar: string | null };
-
-// Bundled default creatives (public/home/*) — shown until the admin configures
-// custom banners at /admin/settings (F17), and as an offline fallback. The live
-// list comes from GET /api/student/banners, which returns these same defaults when
-// no custom banners are set. Keep this in sync with that route's DEFAULT_BANNERS.
-const DEFAULT_BANNERS: Banner[] = [
-  { url: "/home/hero.jpg", alt: "Neeraj Competitive Classes — felicitation ceremony" },
-  { url: "/home/toppers.jpg", alt: "Celebrating a medal-winning student" },
-  { url: "/home/banner.jpg", alt: "Our coaching center" },
-  { url: "/home/felicitation.jpg", alt: "Celebrating a student's success" },
-  { url: "/home/teachers-day.jpg", alt: "Teacher's Day at Neeraj Competitive Classes" },
-  { url: "/home/award.jpg", alt: "Awarding a hard-working student" },
-];
 
 type Section = {
   key: WhatsNewSection | "ranks";
@@ -324,25 +312,8 @@ export default function StudentHome() {
       </Card>
 
       {/* Banner slider */}
-      <Carousel autoplay autoplaySpeed={4500} draggable adaptiveHeight={false}>
-        {banners.map((b) => (
-          <div key={b.url}>
-            <div
-              role="img"
-              aria-label={b.alt}
-              style={{
-                aspectRatio: "1200 / 420",
-                width: "100%",
-                borderRadius: 16,
-                backgroundImage: `url(${b.url})`,
-                backgroundSize: "cover",
-                backgroundPosition: "center",
-                backgroundColor: "rgba(0,0,0,0.04)",
-              }}
-            />
-          </div>
-        ))}
-      </Carousel>
+      {/* Remount when the admin's slides replace the defaults (fresh index/state). */}
+      <BannerSlider key={banners.map((b) => b.url).join("|")} banners={banners} />
 
       {/* Opt-in push notifications (F15) — hidden where unsupported/unconfigured */}
       <PushToggle />

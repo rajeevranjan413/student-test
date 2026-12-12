@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import bcrypt from "bcryptjs";
 import { col, type Doc } from "./db";
 import { SESSION_COOKIE, verifySessionToken } from "./session";
 
@@ -43,6 +44,8 @@ export type UserDoc = Doc & {
   avatar?: string | null;
   email_verified_at?: string | null;
   approved_at?: string | null;
+  /** Last password change; sessions issued before it are rejected (D41). */
+  password_changed_at?: string | null;
   created_at: string;
 };
 
@@ -55,9 +58,9 @@ export async function getAuthedUser(): Promise<AuthedUser | null> {
   const users = await col<UserDoc>("users");
   const user = await users.findOne(
     { _id: claims.sub },
-    { projection: { email: 1, role: 1, active: 1, status: 1 } }
+    { projection: { email: 1, role: 1, active: 1, status: 1, password_changed_at: 1 } }
   );
-  if (!user || accountState(user) !== "ok") {
+  if (!user || accountState(user) !== "ok" || sessionRevoked(claims.iat, user.password_changed_at)) {
     // Deleted / deactivated / not yet approved: drop the cookie so the proxy stops
     // treating the browser as signed in (otherwise /login would bounce back).
     try {
@@ -69,6 +72,30 @@ export async function getAuthedUser(): Promise<AuthedUser | null> {
   }
 
   return { id: user._id, email: user.email ?? null, role: user.role ?? "student" };
+}
+
+/**
+ * A session is revoked when it was issued before the user's last password change
+ * (compared in whole seconds — the JWT `iat` granularity), so changing a password
+ * signs out every other device (D41). A token without `iat` predates this check.
+ */
+export function sessionRevoked(
+  iat: number | null,
+  passwordChangedAt: string | null | undefined
+): boolean {
+  if (!passwordChangedAt) return false;
+  const changed = Math.floor(Date.parse(passwordChangedAt) / 1000);
+  return iat == null || iat < changed;
+}
+
+/** Check a plain password against the caller's stored bcrypt hash. */
+export async function verifyPassword(userId: string, password: unknown): Promise<boolean> {
+  if (typeof password !== "string" || !password) return false;
+  const user = await (await col<UserDoc>("users")).findOne(
+    { _id: userId },
+    { projection: { password_hash: 1 } }
+  );
+  return Boolean(user?.password_hash) && (await bcrypt.compare(password, user!.password_hash));
 }
 
 /** Thrown by the require* guards; carries the HTTP status to return. */

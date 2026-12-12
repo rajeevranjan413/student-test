@@ -10,18 +10,7 @@ import { NextResponse } from "next/server";
 import { AuthError, requireUser } from "@/utils/auth";
 import { SETTINGS_BUCKET, getBannerItems } from "@/utils/settings";
 import { signedUrl } from "@/utils/storage";
-
-/** Bundled fallback slides (shipped under public/home/*). Kept in sync with the
- *  student home's original hard-coded set so nothing regresses before the admin
- *  configures custom banners. These are static public paths, not R2 objects. */
-const DEFAULT_BANNERS = [
-  { url: "/home/hero.jpg", alt: "Neeraj Competitive Classes — felicitation ceremony" },
-  { url: "/home/toppers.jpg", alt: "Celebrating a medal-winning student" },
-  { url: "/home/banner.jpg", alt: "Our coaching center" },
-  { url: "/home/felicitation.jpg", alt: "Celebrating a student's success" },
-  { url: "/home/teachers-day.jpg", alt: "Teacher's Day at Neeraj Competitive Classes" },
-  { url: "/home/award.jpg", alt: "Awarding a hard-working student" },
-];
+import { DEFAULT_BANNERS } from "@/utils/defaultBanners";
 
 export async function GET() {
   try {

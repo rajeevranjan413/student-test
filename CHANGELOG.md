@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## 2026-12-13 — Student self-service profile (F21) + new home banner slider
+
+- `/student/profile`: students change their **photo** (tap the avatar; resized in the
+  browser), **name & mobile**, **email** (current password + 6-digit code sent to the new
+  address) and **password** (current password required). Changing the password signs
+  out every other device; this one stays signed in.
+- New APIs: `PATCH /api/student/me`, `POST /api/student/me/email/otp`,
+  `PUT /api/student/me/email`, `PUT /api/student/me/password`. New additive field
+  `users.password_changed_at`; sessions older than it are rejected (the admin's
+  "Set password" sets it too).
+- Home banner slider rebuilt: taller on phones, fade-in images with a fallback, captions,
+  progress indicators, desktop arrows, pause/play, reduced-motion aware.
+- Default banner photos re-chosen and art-directed: six distinct scenes (toppers, stage,
+  police felicitation, classroom, celebration, Teacher's Day), each cropped around the
+  people for desktop (1200:420) and phones (16:9) in `public/home/banners/`; one shared
+  list in `utils/defaultBanners.ts`. Admin settings now recommend ≥ 1600 × 560.
+
 ## 2026-12-13 — Student panel UX refresh (F20)
 
 - **Home:** greets the student by name (with avatar), a tappable Today strip (tests to

@@ -37,6 +37,7 @@ Feature index:
 | F18 | MongoDB data layer + own session auth (Supabase removed) | ✅ |
 | F19 | Student registration: email OTP + admin approval (no batch codes) | ✅ |
 | F20 | Student panel UX refresh (home up-next, focused test player, filters, profile) | ✅ |
+| F21 | Student self-service profile (picture, name, phone, email, password) | ✅ |
 
 ---
 
@@ -1206,7 +1207,15 @@ in `DECISIONS.md D40`.
   live **Today** strip (tests to take · homework to do · tests completed); an **Up next**
   list of up to 5 actionable items (in-progress tests first, then open tests, then
   pending homework by due date, then the next upcoming test), each one tap away; the
-  banner slider; section cards (Tests, Homework, Study Material, **Leaderboard**) keep
+  **banner slider** (`components/student/BannerSlider.tsx`: 16:9 on phones / 1200:420
+  from tablets, fade-in `<img>` slides with a gradient fallback on error, caption from
+  the slide's alt text, progress-pill indicators, hover arrows on desktop, swipe,
+  pause/play, no autoplay under reduced motion; slides load eagerly because admin
+  banner URLs are ~60 s presigned links). The **default slides are art-directed**: six
+  chosen photos, each cropped twice around its subjects (1200:420 wide + 16:9 phone,
+  `public/home/banners/`), served via `<picture>`; listed once in
+  `utils/defaultBanners.ts` for both the page and the API (additive `mobileUrl` field on
+  a slide). Section cards (Tests, Homework, Study Material, **Leaderboard**) keep
   the F16 alert counts. Respects the header batch switcher.
 - **My Tests** — filter tabs **To do / Upcoming / Past / All** (with counts;
   defaults to To do when anything is pending, else All); sorted in-progress → open →
@@ -1231,7 +1240,7 @@ in `DECISIONS.md D40`.
   **subject name** (from the subject list) and a search over notes.
 - **Profile (`/student/profile`)** — avatar, name, email, phone, enrolled batches with
   class timings, notifications toggle (F15), sign out. Reached from the app-bar
-  overflow menu ("My profile"). (The Tailwind install-app button stays off this antd
+  overflow menu ("My profile"). Editing these details was added in **F21**. (The Tailwind install-app button stays off this antd
   screen — no mixing of UI systems.)
 
 **Rules:**
@@ -1255,7 +1264,7 @@ in `DECISIONS.md D40`.
 - [x] `/student/profile` shows the student's own details and batches; sign-out works.
 - [x] `tsc --noEmit`, eslint (changed files), `next build` pass.
 
-**Code:** `components/student/ui.tsx`, `utils/studentTime.ts`,
+**Code:** `components/student/ui.tsx`, `components/student/BannerSlider.tsx`, `utils/studentTime.ts`,
 `utils/studentPanel.ts`, `components/student/useNow.ts`,
 `app/api/student/me/route.ts`, `app/(protected)/student/**` (all pages + new
 `profile/page.tsx`), `components/layout/AppShell.tsx` + `appNav.ts` (profile menu item
@@ -1263,7 +1272,58 @@ in `DECISIONS.md D40`.
 
 ---
 
+## F21 — Student self-service profile (picture, name, phone, email, password)  ✅
+
+**Goal:** a student keeps their own details up to date from `/student/profile`
+instead of asking the center. Supersedes the "read-only profile" part of F20/D40.
+Rationale in `DECISIONS.md D41`.
+
+**UI (antd, `/student/profile`):**
+- **Photo** — tap the avatar → pick an image → it is center-cropped/resized in the
+  browser (`utils/avatar.ts`, ≤256 px JPEG) and saved; **Remove photo** clears it.
+- **Edit details** (name + phone) — a modal form; saves immediately.
+- **Change email** — a modal: new email + current password → **Send code** → enter the
+  6-digit code emailed to the **new** address → saved (resend after 60 s).
+- **Change password** — a modal: current password, new password (≥ 6), confirm. Other
+  signed-in devices are signed out; this device stays signed in.
+- The home greeting/avatar pick the change up on next load.
+
+**Rules (server, `requireStudent`, only the caller's own record):**
+- `PATCH /api/student/me` — `{ fullName?, phone?, avatar? }` (`avatar: null` removes).
+  Same validation as registration (D39): non-empty name ≤ 100 chars, phone 10–15 digits,
+  avatar a `data:image/(jpeg|png|webp)` URI ≤ 150 KB.
+- `POST /api/student/me/email/otp` — `{ email, currentPassword }`: checks the password,
+  that the email is valid, different and not used by any account (or the teacher), then
+  sends a code (same `email_otps` store, 10 min / 5 tries / 60 s cooldown).
+- `PUT /api/student/me/email` — `{ email, otp, currentPassword }`: re-checks the password
+  and uniqueness, verifies the code, saves the new email + `email_verified_at`
+  (unique index catches races → 409).
+- `PUT /api/student/me/password` — `{ currentPassword, newPassword }`: verifies the
+  current password, requires ≥ 6 chars and a different password, stores the bcrypt hash
+  and sets `users.password_changed_at`; then re-issues **this** device's session cookie.
+- **Session revocation:** `getAuthedUser` rejects a session whose JWT `iat` is older than
+  `password_changed_at` (whole seconds), so every other device is signed out. The
+  admin's "Set password" (`PATCH /api/students/[id]`) sets the same field.
+- A student can't change their role, status, active flag or batches (admin only, D39).
+
+**Acceptance:**
+- [x] Student can upload / replace / remove their picture.
+- [x] Student can edit name and phone; invalid values are refused with a clear message.
+- [x] Email changes only with the current password **and** a code sent to the new
+      address; a taken email is refused.
+- [x] Password changes only with the current password; other sessions stop working,
+      this one stays signed in.
+- [x] `tsc --noEmit`, eslint (changed files), `next build` pass.
+
+**Code:** `app/api/student/me/route.ts` (GET + PATCH), `app/api/student/me/email/otp/route.ts`,
+`app/api/student/me/email/route.ts`, `app/api/student/me/password/route.ts`,
+`utils/auth.ts` (revocation check, `verifyPassword` helper), `utils/session.ts` (`iat` in
+claims), `app/api/students/[id]/route.ts` (sets `password_changed_at`),
+`app/(protected)/student/profile/page.tsx`.
+
+---
+
 ## Build order (remaining)
 
 Seed data + full verification pass.
-(F2/F3/F4/F5/F6/F7/F8/F9/F10/F12/F13/F14/F16–F20 done; F15 in progress.)
+(F2/F3/F4/F5/F6/F7/F8/F9/F10/F12/F13/F14/F16–F21 done; F15 in progress.)

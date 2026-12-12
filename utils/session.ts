@@ -9,6 +9,9 @@ export const SESSION_COOKIE = "ncc_session";
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 days
 
 export type SessionClaims = { sub: string; role: "student" | "teacher" };
+/** Verified claims, plus when the token was issued (seconds) — used to revoke sessions
+ *  older than a password change (D41). */
+export type VerifiedClaims = SessionClaims & { iat: number | null };
 
 function secretKey(): Uint8Array {
   const secret = process.env.AUTH_SECRET;
@@ -29,12 +32,14 @@ export async function createSessionToken(claims: SessionClaims): Promise<string>
 /** Verify a token; null when missing, expired, or tampered with. */
 export async function verifySessionToken(
   token: string | undefined
-): Promise<SessionClaims | null> {
+): Promise<VerifiedClaims | null> {
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, secretKey(), { algorithms: ["HS256"] });
     const role = payload.role === "teacher" ? "teacher" : "student";
-    return payload.sub ? { sub: payload.sub, role } : null;
+    return payload.sub
+      ? { sub: payload.sub, role, iat: typeof payload.iat === "number" ? payload.iat : null }
+      : null;
   } catch {
     return null;
   }

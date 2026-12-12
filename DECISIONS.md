@@ -1103,3 +1103,23 @@ homework answers lost on reload, and no profile screen.
   profile — the admin does (D39).
 - **Shared student kit** (`components/student/ui.tsx`) so tests and homework render
   options and graded reviews identically.
+
+## D41 — Students edit their own profile; email needs password + OTP; password change revokes other sessions (F21) — DONE
+
+**Context (maintainer request, 2026-12-13):** students should change their own picture,
+name, mobile, email and password from their panel. Supersedes D40's "students can't
+edit their profile — the admin does" (the admin keeps full edit rights too).
+
+**Decisions:**
+- **Low-risk fields save directly** (name, phone, picture) via `PATCH /api/student/me`,
+  reusing the registration validators (`utils/registration.ts`).
+- **Email is the login identifier**, so a change needs the **current password** (an
+  unattended signed-in phone can't hijack the account) **and** an OTP sent to the **new**
+  address (it must be real and theirs). Same `email_otps` store and limits as D39.
+- **Password change requires the current password** and **revokes other sessions**:
+  sessions are stateless JWTs, so we add `users.password_changed_at` and reject any token
+  whose `iat` (seconds) is earlier. The current device gets a fresh cookie. The admin's
+  "Set password" sets the same field, so a reset also signs the student out everywhere —
+  the expected behaviour when a password is reset for safety. Additive field; old users
+  (missing) are unaffected.
+- Students still can't touch role, approval status, active flag or batches.

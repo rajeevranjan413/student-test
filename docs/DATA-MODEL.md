@@ -57,6 +57,7 @@ users ─────────────────────┬─< stu
 | `avatar` | text | optional profile picture as a `data:image/(jpeg\|png\|webp);base64,…` URI, ≤ 150 KB (D39) |
 | `email_verified_at` | timestamptz | when the OTP was confirmed (self-registered students) |
 | `approved_at` | timestamptz | when the admin approved the request |
+| `password_changed_at` | timestamptz | last password change (student self-service or admin reset); sessions issued before it are rejected (F21/D41). `null`/missing = never |
 | `created_at` | timestamptz | |
 
 Email/phone are contact details — only teacher routes return them. Other

@@ -163,7 +163,7 @@ export default function AdminSettingsPage() {
       >
         <Paragraph type="secondary" style={{ marginTop: 0 }}>
           The image slides on the student home screen. When none are set, the app shows
-          its bundled default photos. Recommended ratio ~ 1200 × 420.
+          its bundled default photos. Recommended: landscape, at least 1600 × 560, with people in the middle — phones show a taller centre crop.
         </Paragraph>
 
         {saved.length === 0 && pending.length === 0 && (
