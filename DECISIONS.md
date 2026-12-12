@@ -1145,3 +1145,21 @@ what needed doing.
   `/api/tests`, `/api/homework`) — no aggregate endpoint, no duplicated rules.
 - **Last Tailwind admin form (New batch) moves to antd**, sharing one `BatchForm` with
   Edit, per the "new admin screens use antd; don't mix systems" rule.
+
+## D43 — Admin Students page: client-side triage, bulk approve, CSV export (F23) — DONE
+
+**Context (maintainer request, 2026-12-13):** improve the admin Students page.
+
+**Decisions:**
+- **Triage filters are client-side** over `GET /api/students` (it already returns
+  `active`, `tests_taken`, `last_activity`), so no new endpoint. "Quiet" = no test
+  activity for 14 days — a nudge list, not a status.
+- **Approve all loops the existing PATCH** one request at a time instead of a new bulk
+  endpoint: the batch is small (registration requests), each approval keeps its own
+  validation + approval email, and partial failures are reported.
+- **CSV export happens in the browser** from rows the teacher can already see; values
+  that start with `= + - @` are prefixed with `'` to block spreadsheet formula injection.
+- **Phones get a dedicated student card** rather than `ResponsiveTable`'s generic
+  label/value stack — the generic stack buried the actions and contact links.
+- **Tab + drill path persist in `sessionStorage`** (as D42); pending requests still win
+  the initial tab so nothing waiting for approval is missed.

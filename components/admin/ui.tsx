@@ -126,3 +126,25 @@ export function fmtDateTime(iso: string | null | undefined): string {
     minute: "2-digit",
   });
 }
+
+/** "just now", "12 min ago", "3 h ago", "5 d ago", "2 mo ago", or "Never". */
+export function fromNow(iso: string | null | undefined, now: number): string {
+  if (!iso) return "Never";
+  const diff = Math.max(0, now - Date.parse(iso));
+  const min = Math.floor(diff / 60_000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h} h ago`;
+  const d = Math.floor(h / 24);
+  if (d < 31) return `${d} d ago`;
+  const mo = Math.floor(d / 30);
+  return mo < 12 ? `${mo} mo ago` : `${Math.floor(mo / 12)} y ago`;
+}
+
+/** Up to two initials for an avatar fallback ("Rahul Kumar" → "RK"). */
+export function initials(name: string | null | undefined): string {
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+}

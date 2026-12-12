@@ -87,7 +87,7 @@ only access-control layer**. Consequences every handler must honour:
 | `/admin/quizzes`, `/admin/quizzes/new` | `(protected)` | teacher | done (antd) — **batch-first**: batch grid (test counts) → a batch's tests → detail; AI + manual wizard |
 | `/admin/quizzes/[id]` | `(protected)` | teacher | done (antd) — test detail hub: results / late-missed report + Edit / Delete (the only place tests are edited/deleted) |
 | `/admin/quizzes/[id]/edit` | `(protected)` | teacher | done (antd) — edit settings + questions (F3) |
-| `/admin/students`, `/admin/students/[id]` | `(protected)` | teacher | done (antd) — **All-students / Batch-wise** tab switch (batch grid → a batch's students) + student detail; per-student activate/deactivate + delete |
+| `/admin/students`, `/admin/students/[id]` | `(protected)` | teacher | done (antd) — **Requests / All-students / Batch-wise** tabs (status chips, search, approve-all, CSV export, phone cards — F23) + student detail; per-student activate/deactivate + delete |
 | `/student` | `(protected)` | student | done (antd) — **home** hub: greeting + today strip + up-next list, banner slider, section cards (F12, F20) |
 | `/student/profile` | `(protected)` | student | done (antd) — own profile (edit picture / name / phone / email / password — F21), batches, notifications, sign out (F20) |
 | `/student/tests` | `(protected)` | student | done (antd) — test list; `/student/tests/[id]` take/resume/result (F6) |

@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 2026-12-13 — Admin Students page refresh (F23)
+
+- Header shows live counts (students · active · pending) and an **Export CSV** button
+  for the list on screen (formula-safe cells, opens cleanly in Excel).
+- **Requests:** newest first, relative "requested 2 h ago", **Approve all (N)** with a
+  confirm and a success/failure summary.
+- **All students:** status chips with counts — All, Active, Inactive, Never tested,
+  Quiet 14+ days; search + batch filter; table shows initials avatars, tap-to-call
+  phone, and last activity as "3 d ago" (exact time on hover).
+- **Phones:** dedicated student cards with Call / Email buttons and the actions menu.
+- **Batch-wise:** search and status chips inside a batch.
+- Skeletons while loading, Retry on failure; the tab and batch you were in are
+  remembered when you come back from a student's page.
+
 ## 2026-12-13 — Admin panel UX refresh (F22)
 
 - **Dashboard:** greeting, quick actions (New test / homework / notes / batch), counts

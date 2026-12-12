@@ -39,6 +39,7 @@ Feature index:
 | F20 | Student panel UX refresh (home up-next, focused test player, filters, profile) | ✅ |
 | F21 | Student self-service profile (picture, name, phone, email, password) | ✅ |
 | F22 | Admin panel UX refresh (dashboard to-dos, search across batches, remembered drill-downs) | ✅ |
+| F23 | Admin Students page UX refresh (status chips, approve all, CSV, phone cards) | ✅ |
 
 ---
 
@@ -1352,7 +1353,7 @@ Presentational only — no API or schema change. Rationale in `DECISIONS.md D42`
 - **Drill-downs remember their place:** `useDrillStack` takes an optional storage key;
   Tests, Homework and Study Material persist the drill path in `sessionStorage` and
   restore it after data loads (only if the batch/subject still exists), so Back from a
-  test/homework detail lands in the same batch. Students keeps its own tab logic.
+  test/homework detail lands in the same batch. (Students: see F23.)
 - **Batches** — search box (name / exam level / timing), skeleton grid; **New batch**
   rebuilt in antd with the same shared `BatchForm` as Edit (name, timings, exam level,
   description) — the last Tailwind admin form.
@@ -1377,7 +1378,48 @@ Presentational only — no API or schema change. Rationale in `DECISIONS.md D42`
 
 ---
 
+## F23 — Admin Students page UX refresh  ✅
+
+**Goal:** the teacher can find, triage and act on students quickly on desktop **and**
+phone. Presentational only — reuses `GET /api/students` and `PATCH/DELETE
+/api/students/[id]`. Rationale in `DECISIONS.md D43`.
+
+**UI (antd, `/admin/students`):**
+- Header (`AdminPageHeader`) with live counts: students · active · pending requests;
+  an **Export CSV** action for the list currently shown.
+- **Requests** tab: newest first; **Approve all (N)** with a confirm (approves one by
+  one through the existing PATCH, then reports how many succeeded/failed); per-request
+  Approve / Edit / Reject unchanged.
+- **All students** tab: search (name, email, phone), batch filter, and **status chips**
+  with counts — All · Active · Inactive · Never tested · Quiet 14+ days (no test
+  activity in 14 days). Desktop table: Student (avatar/initials + name + email), Phone,
+  Batches, Status, Tests, Last activity as relative time ("3 d ago", "Never") with the
+  exact date on hover, actions menu. **Phones:** a purpose-built student card (avatar,
+  name, status, batches, tests + last activity, tap-to-call / email links, actions
+  menu) instead of the generic stacked table.
+- **Batch-wise** tab: same search inside a batch.
+- Skeletons while loading; a load failure shows **Retry**.
+- **Remembers its place:** the tab and the batch drill are kept in `sessionStorage`, so
+  Back from a student's page returns to the same tab/batch. Pending requests still pull
+  the page onto **Requests** first.
+
+**Rules:** no API/schema change. CSV is built in the browser from data the teacher
+already sees; cells starting with `= + - @` are prefixed with `'` (no formula injection).
+
+**Acceptance:**
+- [x] Status chips filter the list and show counts; search works in All and Batch-wise.
+- [x] Approve all approves every pending request after confirmation.
+- [x] Export CSV downloads the visible list.
+- [x] Phones show student cards with call/email links and the actions menu.
+- [x] Back from a student detail returns to the same tab/batch.
+- [x] `tsc --noEmit`, eslint (changed files), `next build` pass.
+
+**Code:** `app/(protected)/admin/students/page.tsx`, `components/admin/ui.tsx`
+(`fromNow`, `initials`), `app/globals.css`.
+
+---
+
 ## Build order (remaining)
 
 Seed data + full verification pass.
-(F2/F3/F4/F5/F6/F7/F8/F9/F10/F12/F13/F14/F16–F22 done; F15 in progress.)
+(F2/F3/F4/F5/F6/F7/F8/F9/F10/F12/F13/F14/F16–F23 done; F15 in progress.)
