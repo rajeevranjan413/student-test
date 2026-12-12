@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 2026-12-13 — Student panel UX refresh (F20)
+
+- **Home:** greets the student by name (with avatar), a tappable Today strip (tests to
+  take · homework to do · tests done), an **Up next** list (resume / open tests, pending
+  homework by due date, next upcoming test), banner, and section cards incl. Leaderboard.
+- **My Tests:** To do / Upcoming / Past / All filter with counts, sorted by what needs
+  doing; "Opens in 3 h" style times; full-width actions on phones; skeletons + Retry.
+- **Test player:** one question at a time, Prev/Next, question navigator (bottom sheet
+  on phones, side panel on desktop), Mark for review, A–D and ←/→ shortcuts, timer that
+  turns amber/red with 5-min and 1-min warnings, autosave status, leave-page warning,
+  header no longer hidden under the app bar; result with score ring, stats and an
+  All/Correct/Wrong/Skipped review. "Back to my tests" now actually goes to the tests.
+- **Homework:** To do / Done / All filter, due tags (Overdue, Due today …); detail page
+  with tappable options, progress, a draft that survives reloads, confirm-before-submit,
+  and the shared review.
+- **Study Material:** search over subjects and notes; the notes page shows the subject.
+- **New `/student/profile`** (app-bar menu → My profile) + `GET /api/student/me`.
+
 ## 2026-12-11 — Sign-in & registration redesign (mobile-first)
 
 - New `components/auth/AuthUI.tsx` (AuthShell, Field, PasswordField, SubmitButton,

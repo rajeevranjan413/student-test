@@ -1,39 +1,33 @@
 "use client";
 
-import { use, useCallback, useEffect, useState } from "react";
+import { use, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { App, Button, Card, Empty, Flex, Input, Tag, Typography } from "antd";
 import {
-  App,
-  Button,
-  Card,
-  Empty,
-  Flex,
-  Space,
-  Spin,
-  Tag,
-  Typography,
-} from "antd";
-import {
-  ArrowLeftOutlined,
   DownloadOutlined,
   EyeOutlined,
   FileImageOutlined,
   FilePdfOutlined,
+  SearchOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@/components/layout/PageContainer";
 import {
   formatFileSize,
   isImageMime,
   type StudyMaterial,
+  type Subject,
 } from "@/utils/studyMaterial";
+import { ListSkeleton, LoadError, StudentPageHeader } from "@/components/student/ui";
+import { shortDate } from "@/utils/studentTime";
 
-const { Title, Text, Paragraph } = Typography;
+const { Text, Paragraph } = Typography;
 
 /**
- * Student subject detail (F13 / D25): all notes filed under one subject folder.
- * Notes come from `GET /api/student/study-materials?subject=`, which re-checks the
- * student is enrolled in the subject's batch. Files open via the authorized
- * signed-URL endpoint, never a raw URL.
+ * Student subject detail (F13 / F20): all notes filed under one subject folder,
+ * searchable, titled with the subject's name. Notes come from
+ * `GET /api/student/study-materials?subject=`, which re-checks the student is
+ * enrolled in the subject's batch. Files open via the authorized signed-URL endpoint,
+ * never a raw URL.
  */
 export default function StudentSubjectNotesPage({
   params,
@@ -44,148 +38,214 @@ export default function StudentSubjectNotesPage({
   const router = useRouter();
   const { message } = App.useApp();
   const [rows, setRows] = useState<StudyMaterial[]>([]);
+  const [subject, setSubject] = useState<Subject | null>(null);
   const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async (id: string) => {
-    try {
-      const res = await fetch(
-        `/api/student/study-materials?subject=${encodeURIComponent(id)}`
-      );
-      if (res.ok) setRows(await res.json());
-      else setRows([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [query, setQuery] = useState("");
+  const [opening, setOpening] = useState<string | null>(null);
 
   useEffect(() => {
-    load(subjectId);
-  }, [load, subjectId]);
+    let active = true;
+    (async () => {
+      try {
+        // The subject list is already enrollment-scoped; it supplies the folder name.
+        const [notesRes, subjectsRes] = await Promise.all([
+          fetch(`/api/student/study-materials?subject=${encodeURIComponent(subjectId)}`),
+          fetch("/api/student/subjects"),
+        ]);
+        if (!notesRes.ok) {
+          const body = await notesRes.json().catch(() => ({}));
+          if (active) setError(body.error ?? "Failed to load notes.");
+          return;
+        }
+        const notes = (await notesRes.json()) as StudyMaterial[];
+        const subjects = subjectsRes.ok ? ((await subjectsRes.json()) as Subject[]) : [];
+        if (!active) return;
+        setRows(notes);
+        setSubject(subjects.find((s) => s.id === subjectId) ?? null);
+        setError(null);
+      } catch {
+        if (active) setError("Failed to load notes. Check your connection.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [subjectId, reloadKey]);
 
-  const openFile = async (
-    materialId: string,
-    fileId: string,
-    mode: "view" | "download"
-  ) => {
+  const openFile = async (materialId: string, fileId: string, mode: "view" | "download") => {
+    setOpening(`${fileId}:${mode}`);
     try {
       const res = await fetch(
         `/api/study-materials/${materialId}/download?mode=${mode}&file=${encodeURIComponent(fileId)}`
       );
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.url)
-        throw new Error(data.error || "Could not open the file");
+      if (!res.ok || !data.url) throw new Error(data.error || "Could not open the file");
       window.open(data.url, "_blank", "noopener,noreferrer");
     } catch (err) {
       message.error(err instanceof Error ? err.message : "Could not open the file");
+    } finally {
+      setOpening(null);
     }
   };
 
+  const q = query.trim().toLowerCase();
+  const visible = useMemo(
+    () =>
+      q
+        ? rows.filter(
+            (m) =>
+              m.title.toLowerCase().includes(q) ||
+              (m.description ?? "").toLowerCase().includes(q) ||
+              m.files.some((f) => f.file_name.toLowerCase().includes(q))
+          )
+        : rows,
+    [rows, q]
+  );
+
   return (
     <PageContainer max={960}>
-      <Button
-        type="text"
-        icon={<ArrowLeftOutlined />}
-        onClick={() => router.push("/student/study-material")}
-        style={{ paddingLeft: 0, marginBottom: 8 }}
-      >
-        All subjects
-      </Button>
-      <Title level={3} style={{ marginBottom: 4 }}>
-        Notes
-      </Title>
-      <Text type="secondary">Notes shared in this subject.</Text>
+      <StudentPageHeader
+        title={subject?.name ?? "Notes"}
+        subtitle={
+          loading
+            ? "Loading notes…"
+            : `${rows.length} note${rows.length === 1 ? "" : "s"}${subject?.batch_name ? ` · ${subject.batch_name}` : ""}`
+        }
+      />
 
       {loading ? (
-        <div style={{ display: "flex", justifyContent: "center", padding: 48 }}>
-          <Spin />
-        </div>
+        <ListSkeleton rows={3} />
+      ) : error ? (
+        <LoadError
+          message={error}
+          onRetry={() => {
+            setError(null);
+            setLoading(true);
+            setReloadKey((k) => k + 1);
+          }}
+        />
       ) : rows.length === 0 ? (
-        <Card style={{ marginTop: 20 }}>
-          <Empty description="No notes in this subject yet. Check back later." />
+        <Card>
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description="No notes in this subject yet. Check back later."
+          >
+            <Button onClick={() => router.push("/student/study-material")}>All subjects</Button>
+          </Empty>
         </Card>
       ) : (
-        <Flex vertical gap={12} style={{ marginTop: 20 }}>
-          {rows.map((m) => (
-            <Card key={m.id} styles={{ body: { padding: 16 } }}>
-              <Text strong style={{ fontSize: 16 }}>
-                {m.title}
-              </Text>
-              <div style={{ marginTop: 4 }}>
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  {m.files.length} file{m.files.length === 1 ? "" : "s"} ·{" "}
-                  {new Date(m.created_at).toLocaleDateString()}
-                </Text>
-              </div>
-              {m.description ? (
-                <Paragraph
-                  type="secondary"
-                  style={{ fontSize: 13, marginTop: 8, marginBottom: 0 }}
-                  ellipsis={{ rows: 3, expandable: true, symbol: "more" }}
-                >
-                  {m.description}
-                </Paragraph>
-              ) : null}
-
-              <Flex vertical gap={8} style={{ marginTop: 12 }}>
-                {m.files.length === 0 ? (
-                  <Text type="secondary">No files in this note.</Text>
-                ) : (
-                  m.files.map((f) => {
-                    const image = isImageMime(f.mime_type);
-                    return (
-                      <Flex key={f.id} align="center" gap={12} wrap>
-                        <span
-                          className="stu-tile"
-                          style={{
-                            width: 36,
-                            height: 36,
-                            borderRadius: 10,
-                            fontSize: 18,
-                            flexShrink: 0,
-                            ["--a" as string]: image ? "#0ea5e9" : "#f43f5e",
-                            ["--b" as string]: image ? "#06b6d4" : "#dc2626",
-                          }}
-                        >
-                          {image ? <FileImageOutlined /> : <FilePdfOutlined />}
-                        </span>
-                        <div style={{ flex: "1 1 200px", minWidth: 0 }}>
-                          <Text ellipsis style={{ display: "block" }}>
-                            {f.file_name}
-                          </Text>
-                          <Space size={6}>
-                            <Tag color={image ? "blue" : "red"}>
-                              {image ? "Image" : "PDF"}
-                            </Tag>
-                            <Text type="secondary" style={{ fontSize: 12 }}>
-                              {formatFileSize(f.file_size)}
-                            </Text>
-                          </Space>
-                        </div>
-                        <Space>
-                          <Button
-                            size="small"
-                            icon={<EyeOutlined />}
-                            onClick={() => openFile(m.id, f.id, "view")}
-                          >
-                            View
-                          </Button>
-                          <Button
-                            size="small"
-                            type="primary"
-                            icon={<DownloadOutlined />}
-                            onClick={() => openFile(m.id, f.id, "download")}
-                          >
-                            Download
-                          </Button>
-                        </Space>
-                      </Flex>
-                    );
-                  })
-                )}
-              </Flex>
+        <>
+          {rows.length > 3 && (
+            <Input
+              allowClear
+              size="large"
+              prefix={<SearchOutlined />}
+              placeholder="Search notes"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              style={{ marginBottom: 16 }}
+            />
+          )}
+          {visible.length === 0 ? (
+            <Card>
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`No note matches "${query}".`} />
             </Card>
-          ))}
-        </Flex>
+          ) : (
+            <Flex vertical gap={12}>
+              {visible.map((m) => (
+                <Card key={m.id} styles={{ body: { padding: 16 } }}>
+                  <Flex justify="space-between" align="baseline" gap={8} wrap>
+                    <Text strong style={{ fontSize: 16 }}>
+                      {m.title}
+                    </Text>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      {shortDate(m.created_at)}
+                    </Text>
+                  </Flex>
+                  {m.description ? (
+                    <Paragraph
+                      type="secondary"
+                      style={{ fontSize: 13, marginTop: 6, marginBottom: 0, whiteSpace: "pre-line" }}
+                      ellipsis={{ rows: 3, expandable: true, symbol: "more" }}
+                    >
+                      {m.description}
+                    </Paragraph>
+                  ) : null}
+
+                  <Flex vertical gap={10} style={{ marginTop: 12 }}>
+                    {m.files.length === 0 ? (
+                      <Text type="secondary">No files in this note.</Text>
+                    ) : (
+                      m.files.map((f) => {
+                        const image = isImageMime(f.mime_type);
+                        return (
+                          <Flex
+                            key={f.id}
+                            align="center"
+                            gap={12}
+                            style={{
+                              padding: 10,
+                              borderRadius: 12,
+                              border: "1px solid var(--border)",
+                            }}
+                          >
+                            <span
+                              className="stu-tile"
+                              style={{
+                                width: 36,
+                                height: 36,
+                                borderRadius: 10,
+                                fontSize: 18,
+                                flexShrink: 0,
+                                ["--a" as string]: image ? "#0ea5e9" : "#f43f5e",
+                                ["--b" as string]: image ? "#06b6d4" : "#dc2626",
+                              }}
+                            >
+                              {image ? <FileImageOutlined /> : <FilePdfOutlined />}
+                            </span>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <Text ellipsis style={{ display: "block" }}>
+                                {f.file_name}
+                              </Text>
+                              <Flex gap={6} align="center">
+                                <Tag color={image ? "blue" : "red"} style={{ marginInlineEnd: 0 }}>
+                                  {image ? "Image" : "PDF"}
+                                </Tag>
+                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                  {formatFileSize(f.file_size)}
+                                </Text>
+                              </Flex>
+                            </div>
+                            <Flex gap={6} style={{ flexShrink: 0 }}>
+                              <Button
+                                icon={<EyeOutlined />}
+                                loading={opening === `${f.id}:view`}
+                                onClick={() => openFile(m.id, f.id, "view")}
+                              >
+                                View
+                              </Button>
+                              <Button
+                                type="primary"
+                                icon={<DownloadOutlined />}
+                                aria-label={`Download ${f.file_name}`}
+                                loading={opening === `${f.id}:download`}
+                                onClick={() => openFile(m.id, f.id, "download")}
+                              />
+                            </Flex>
+                          </Flex>
+                        );
+                      })
+                    )}
+                  </Flex>
+                </Card>
+              ))}
+            </Flex>
+          )}
+        </>
       )}
     </PageContainer>
   );

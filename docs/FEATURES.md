@@ -36,6 +36,7 @@ Feature index:
 | F17 | Application settings (admin: registration code + student banners) | ✅ |
 | F18 | MongoDB data layer + own session auth (Supabase removed) | ✅ |
 | F19 | Student registration: email OTP + admin approval (no batch codes) | ✅ |
+| F20 | Student panel UX refresh (home up-next, focused test player, filters, profile) | ✅ |
 
 ---
 
@@ -1186,7 +1187,83 @@ batch pages/APIs, settings page/API. Rationale in `DECISIONS.md D39`.
 
 ---
 
+## F20 — Student panel UX refresh  ✅
+
+**Goal:** make the student side feel finished on a phone: the home tells the student
+what to do next, every list can be filtered, the test player is a focused one-question
+view with a navigator, nothing is lost on refresh, and every screen has proper
+loading / empty / error states. Presentational, plus one read-only endpoint. Rationale
+in `DECISIONS.md D40`.
+
+**UI (antd, all student screens):**
+- **Shared kit** `components/student/ui.tsx`: `StudentPageHeader` (title + subtitle +
+  extra), `ListSkeleton`, `LoadError` (message + **Retry**), `FilterTabs` (antd
+  `Segmented` with per-tab counts), `OptionList` (large tappable answer cards with the
+  A/B/C/D key chip), `ReviewList` (graded review with an All / Correct / Wrong /
+  Skipped filter). Time copy from `utils/studentTime.ts` ("Opens in 3 h", "Due
+  tomorrow", "Overdue by 2 d").
+- **Home (`/student`)** — hero greets the student **by name** (avatar when set) with a
+  live **Today** strip (tests to take · homework to do · tests completed); an **Up next**
+  list of up to 5 actionable items (in-progress tests first, then open tests, then
+  pending homework by due date, then the next upcoming test), each one tap away; the
+  banner slider; section cards (Tests, Homework, Study Material, **Leaderboard**) keep
+  the F16 alert counts. Respects the header batch switcher.
+- **My Tests** — filter tabs **To do / Upcoming / Past / All** (with counts;
+  defaults to To do when anything is pending, else All); sorted in-progress → open →
+  upcoming (soonest) → past = completed or closed (newest). Cards show relative open time, score +
+  pass/fail, and a full-width action button on phones.
+- **Take test** — pre-start card with a stat grid + rules; the attempt shows **one
+  question at a time** with Prev / Next, a **question navigator** (answered / current /
+  marked for review / unanswered) in a bottom sheet, **Mark for review** (per device),
+  keyboard shortcuts on desktop (A–D / 1–4 pick, ← / → move), a timer that turns amber
+  at 5 min and red at 1 min (with a one-time toast each), an autosave indicator
+  (Saving… / Saved / Not saved — retrying), and a browser leave-page warning while the
+  attempt is open. The sticky header sits **below** the app bar. Submit confirms with
+  answered / unanswered / marked counts. Result: score cards + filterable review. Every
+  "back" button goes to `/student/tests`.
+- **Homework list** — filter tabs **To do / Done / All**; pending sorted by due date;
+  due tags (Overdue · Due today · Due tomorrow · Due in N days).
+- **Homework detail** — header card (type, batch, due tag); an MCQ attempt uses
+  `OptionList` with a progress bar, keeps an **answer draft in localStorage** (restored
+  on reload, cleared on submit) and confirms before the single submit; the review uses
+  `ReviewList`. File homework lists its files with View / Download and a Mark-as-done bar.
+- **Study Material** — a search box over subject folders; the notes page shows the
+  **subject name** (from the subject list) and a search over notes.
+- **Profile (`/student/profile`)** — avatar, name, email, phone, enrolled batches with
+  class timings, notifications toggle (F15), sign out. Reached from the app-bar
+  overflow menu ("My profile"). (The Tailwind install-app button stays off this antd
+  screen — no mixing of UI systems.)
+
+**Rules:**
+- No change to timing, single attempt, scoring or answer secrecy — every rule stays in
+  the F6/F14 endpoints. Mark-for-review and the homework draft are client-only
+  conveniences (localStorage, per device) and are never sent as answers until the
+  student submits.
+- `GET /api/student/me` (`requireStudent`) returns **only the caller's own**
+  `full_name`, `email`, `phone`, `avatar` — never another user's data, never the hash.
+
+**Acceptance:**
+- [x] Home shows the student's name, today's counts and an Up-next list that links
+      straight into the right screen; it honours the batch switcher.
+- [x] Tests and homework lists filter by status with counts; loading shows skeletons;
+      a failed load shows Retry.
+- [x] The test player shows one question at a time with a navigator, review marks,
+      Prev/Next and keyboard shortcuts; the timer warns at 5 and 1 min; leaving the tab
+      mid-attempt warns; the header is not hidden by the app bar.
+- [x] Homework MCQ answers survive a reload until submitted; submit asks to confirm.
+- [x] Study folders and notes are searchable; the notes page names its subject.
+- [x] `/student/profile` shows the student's own details and batches; sign-out works.
+- [x] `tsc --noEmit`, eslint (changed files), `next build` pass.
+
+**Code:** `components/student/ui.tsx`, `utils/studentTime.ts`,
+`utils/studentPanel.ts`, `components/student/useNow.ts`,
+`app/api/student/me/route.ts`, `app/(protected)/student/**` (all pages + new
+`profile/page.tsx`), `components/layout/AppShell.tsx` + `appNav.ts` (profile menu item
++ title; `logout` exported for the profile), `app/globals.css` (§5d student kit).
+
+---
+
 ## Build order (remaining)
 
 Seed data + full verification pass.
-(F2/F3/F4/F5/F6/F7/F8/F9/F10/F12/F13/F14 done; F15 in progress.)
+(F2/F3/F4/F5/F6/F7/F8/F9/F10/F12/F13/F14/F16–F20 done; F15 in progress.)

@@ -88,7 +88,8 @@ only access-control layer**. Consequences every handler must honour:
 | `/admin/quizzes/[id]` | `(protected)` | teacher | done (antd) — test detail hub: results / late-missed report + Edit / Delete (the only place tests are edited/deleted) |
 | `/admin/quizzes/[id]/edit` | `(protected)` | teacher | done (antd) — edit settings + questions (F3) |
 | `/admin/students`, `/admin/students/[id]` | `(protected)` | teacher | done (antd) — **All-students / Batch-wise** tab switch (batch grid → a batch's students) + student detail; per-student activate/deactivate + delete |
-| `/student` | `(protected)` | student | done (antd) — **home** hub: banner slider + section cards (F12) |
+| `/student` | `(protected)` | student | done (antd) — **home** hub: greeting + today strip + up-next list, banner slider, section cards (F12, F20) |
+| `/student/profile` | `(protected)` | student | done (antd) — own profile, batches, notifications, install, sign out (F20) |
 | `/student/tests` | `(protected)` | student | done (antd) — test list; `/student/tests/[id]` take/resume/result (F6) |
 | `/admin/homework`, `/admin/homework/new` | `(protected)` | teacher | done (antd) — **batch-first**: batch grid (homework counts) → a batch's homework cards → detail; two-tab create (MCQ manual/AI, PDF/image) (F14) |
 | `/admin/homework/[id]` | `(protected)` | teacher | done (antd) — homework detail hub: full info + MCQ questions or files, with View / Download / Delete (the only place homework is deleted) |
@@ -116,6 +117,7 @@ only access-control layer**. Consequences every handler must honour:
 | `/tests/[id]/results` | GET | teacher | per-enrolled-student late/missed report + roll-up |
 | `/students` | GET | teacher | roster: profile + contact + batches + activity + account status |
 | `/students/[id]` | GET, PATCH, DELETE | teacher | student detail (profile + batches + history) / approve, edit details + batches, set password, activate-deactivate / delete account or reject request (D39) |
+| `/student/me` | GET | student | the caller's own name / email / phone / avatar (profile + home greeting, F20) |
 | `/student/batches` | GET | student | the student's enrolled batches (powers the header batch switcher) |
 | `/student/tests` | GET | student | dashboard: enrolled tests + phase + attempt state |
 | `/student/tests/[id]` | GET, PATCH | student | take-page bootstrap + answer autosave |

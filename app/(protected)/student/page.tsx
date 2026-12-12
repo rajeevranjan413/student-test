@@ -1,34 +1,37 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, type ComponentType } from "react";
 import { useRouter } from "next/navigation";
-import { Badge, Card, Carousel, Flex, Tag, Typography } from "antd";
+import { Avatar, Badge, Card, Carousel, Empty, Flex, Skeleton, Tag, Typography } from "antd";
 import {
+  ClockCircleOutlined,
   FileTextOutlined,
   ReadOutlined,
   RightOutlined,
   SolutionOutlined,
+  TrophyOutlined,
 } from "@ant-design/icons";
-import type { ComponentType } from "react";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { PushToggle } from "@/components/pwa/PushToggle";
-import {
-  countUnseen,
-  type NewItem,
-  type WhatsNewSection,
-} from "@/utils/whatsNew";
+import { useBatches } from "@/components/providers/BatchProvider";
+import { useNow } from "@/components/student/useNow";
+import type { StudentHomeworkItem } from "@/utils/homework";
+import { sortHomework, sortTests, testBucket, type StudentTestRow } from "@/utils/studentPanel";
+import { DUE_TAG_COLOR, dueInfo, greeting, opensLabel } from "@/utils/studentTime";
+import { countUnseen, type NewItem, type WhatsNewSection } from "@/utils/whatsNew";
 
 const { Title, Text } = Typography;
 
 /**
- * Student home — the landing screen after a student signs in (F12).
+ * Student home — the landing screen after a student signs in (F12, refreshed in F20).
  *
- * A banner slider (top) followed by section cards that route into features.
- * Home is presentational only: no API, no schema, no server logic — every
- * security-critical rule stays in the F6 endpoints the Tests card links to.
+ * Greeting + today's counts, an "Up next" list of what needs doing (computed from the
+ * existing, batch-scoped list endpoints — D40), the banner slider, and section cards
+ * with F16 alert counts. Purely presentational: every rule lives in the APIs.
  */
 
 type Banner = { url: string; alt: string };
+type Me = { full_name: string | null; avatar: string | null };
 
 // Bundled default creatives (public/home/*) — shown until the admin configures
 // custom banners at /admin/settings (F17), and as an offline fallback. The live
@@ -44,25 +47,23 @@ const DEFAULT_BANNERS: Banner[] = [
 ];
 
 type Section = {
-  key: string;
+  key: WhatsNewSection | "ranks";
   title: string;
   desc: string;
   icon: ComponentType;
   color: string; // primary accent (badges/tags)
   from: string; // gradient start
   to: string; // gradient end
-  href?: string; // present = active; absent = coming soon
+  href: string;
 };
 
-// Tests is live today; Homework and Study Material are placeholders for features
-// the maintainer will add later (rendered disabled with a "Coming soon" tag).
 // Each section carries its own two-stop gradient so the cards read as a colourful,
-// coherent set (blue → homework violet → study emerald).
+// coherent set (blue tests → violet homework → emerald study → amber ranks).
 const SECTIONS: Section[] = [
   {
     key: "tests",
     title: "Tests",
-    desc: "Attempt your scheduled tests and view results.",
+    desc: "Attempt scheduled tests and see results.",
     icon: FileTextOutlined,
     color: "#2563eb",
     from: "#3b82f6",
@@ -89,70 +90,241 @@ const SECTIONS: Section[] = [
     to: "#0d9488",
     href: "/student/study-material",
   },
+  {
+    key: "ranks",
+    title: "Leaderboard",
+    desc: "See where you stand.",
+    icon: TrophyOutlined,
+    color: "#d97706",
+    from: "#f59e0b",
+    to: "#f97316",
+    href: "/leaderboard",
+  },
 ];
 
 // The whats-new endpoint's payload — activity signatures per section (F16).
 type WhatsNew = Record<WhatsNewSection, NewItem[]>;
 
+type UpNext = {
+  key: string;
+  href: string;
+  title: string;
+  meta: string;
+  tag: { label: string; color: string };
+  icon: ComponentType;
+  from: string;
+  to: string;
+};
+
+async function getJson<T>(url: string): Promise<T | null> {
+  try {
+    const res = await fetch(url);
+    return res.ok ? ((await res.json()) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function StudentHome() {
   const router = useRouter();
+  const now = useNow();
+  const { activeBatchId } = useBatches();
   // Unseen (new + updated) counts per section — the alert badges on the cards.
   const [counts, setCounts] = useState<Partial<Record<WhatsNewSection, number>>>({});
   // Banner slides — start with the bundled defaults, then swap in the admin's
   // configured slides once fetched (F17). Falls back to defaults on any error.
   const [banners, setBanners] = useState<Banner[]>(DEFAULT_BANNERS);
+  const [me, setMe] = useState<Me | null>(null);
+  const [tests, setTests] = useState<StudentTestRow[] | null>(null);
+  const [homework, setHomework] = useState<StudentHomeworkItem[] | null>(null);
 
   useEffect(() => {
-    (async () => {
-      try {
-        const res = await fetch("/api/student/whats-new");
-        if (!res.ok) return;
-        const data = (await res.json()) as WhatsNew;
-        setCounts({
-          tests: countUnseen("tests", data.tests ?? []),
-          homework: countUnseen("homework", data.homework ?? []),
-          study: countUnseen("study", data.study ?? []),
-        });
-      } catch {
-        // Best-effort: no badges if the signal can't be fetched.
-      }
-    })();
-
-    (async () => {
-      try {
-        const res = await fetch("/api/student/banners");
-        if (!res.ok) return;
-        const data = await res.json();
-        if (Array.isArray(data.banners) && data.banners.length > 0) {
-          setBanners(data.banners as Banner[]);
-        }
-      } catch {
-        // Best-effort: keep the bundled defaults if the fetch fails.
-      }
-    })();
+    // Each is best-effort: a failure just leaves that part in its default state.
+    getJson<WhatsNew>("/api/student/whats-new").then((data) => {
+      if (!data) return;
+      setCounts({
+        tests: countUnseen("tests", data.tests ?? []),
+        homework: countUnseen("homework", data.homework ?? []),
+        study: countUnseen("study", data.study ?? []),
+      });
+    });
+    getJson<{ banners?: Banner[] }>("/api/student/banners").then((data) => {
+      if (Array.isArray(data?.banners) && data.banners.length > 0) setBanners(data.banners);
+    });
+    getJson<Me>("/api/student/me").then((data) => data && setMe(data));
+    getJson<StudentTestRow[]>("/api/student/tests").then((data) => setTests(data ?? []));
+    getJson<StudentHomeworkItem[]>("/api/student/homework").then((data) => setHomework(data ?? []));
   }, []);
+
+  // Scope to the header batch switcher (null = all batches).
+  const myTests = useMemo(
+    () => (tests ?? []).filter((t) => !activeBatchId || t.batch_id === activeBatchId),
+    [tests, activeBatchId]
+  );
+  const myHomework = useMemo(
+    () => (homework ?? []).filter((h) => !activeBatchId || h.batch_id === activeBatchId),
+    [homework, activeBatchId]
+  );
+
+  const stats = useMemo(
+    () => ({
+      testsToDo: myTests.filter((t) => testBucket(t) === "todo").length,
+      homeworkToDo: myHomework.filter((h) => !h.attempt).length,
+      testsDone: myTests.filter((t) => t.state === "submitted").length,
+    }),
+    [myTests, myHomework]
+  );
+
+  const upNext = useMemo<UpNext[]>(() => {
+    const out: UpNext[] = [];
+    for (const t of sortTests(myTests)) {
+      if (testBucket(t) !== "todo") continue;
+      out.push({
+        key: `t-${t.id}`,
+        href: `/student/tests/${t.id}`,
+        title: t.title,
+        meta: `Test · ${t.question_count} Qs · ${t.duration_minutes} min`,
+        tag:
+          t.state === "in_progress"
+            ? { label: "Resume", color: "gold" }
+            : { label: "Open now", color: "blue" },
+        icon: FileTextOutlined,
+        from: "#3b82f6",
+        to: "#4f46e5",
+      });
+    }
+    for (const h of sortHomework(myHomework)) {
+      if (h.attempt) continue;
+      const due = dueInfo(h.due_at, now);
+      out.push({
+        key: `h-${h.id}`,
+        href: `/student/homework/${h.id}`,
+        title: h.title,
+        meta: h.type === "mcq" ? `Homework · ${h.question_count} Qs` : "Homework · read & mark done",
+        tag: due ? { label: due.label, color: DUE_TAG_COLOR[due.tone] } : { label: "To do", color: "purple" },
+        icon: SolutionOutlined,
+        from: "#8b5cf6",
+        to: "#d946ef",
+      });
+    }
+    const next = sortTests(myTests).find((t) => testBucket(t) === "upcoming");
+    if (next)
+      out.push({
+        key: `u-${next.id}`,
+        href: `/student/tests/${next.id}`,
+        title: next.title,
+        meta: `Upcoming test · ${next.duration_minutes} min`,
+        tag: { label: `Opens ${opensLabel(next.scheduled_at, now)}`, color: "default" },
+        icon: ClockCircleOutlined,
+        from: "#94a3b8",
+        to: "#64748b",
+      });
+    return out.slice(0, 5);
+  }, [myTests, myHomework, now]);
+
+  const loadingLists = tests === null || homework === null;
+  const firstName = me?.full_name?.trim().split(/\s+/)[0] ?? null;
 
   return (
     <PageContainer max={960}>
-      {/* Gradient welcome hero */}
-      <div
-        className="stu-hero"
-        style={{ padding: "clamp(20px, 5vw, 32px)", marginBottom: 20 }}
-      >
-        <span className="stu-hero-pill">✨ No game · No fame · Only aim</span>
-        <Title
-          level={2}
-          style={{ color: "#fff", margin: "14px 0 2px", fontWeight: 800, letterSpacing: "-0.02em" }}
-        >
-          Welcome back 👋
-        </Title>
-        <Text style={{ color: "rgba(255,255,255,0.9)", fontSize: 15 }}>
-          Neeraj Competitive Classes — let&rsquo;s make today count.
-        </Text>
+      {/* Gradient welcome hero with today's counts */}
+      <div className="stu-hero" style={{ padding: "clamp(18px, 5vw, 28px)", marginBottom: 20 }}>
+        <Flex align="center" gap={14}>
+          <Avatar
+            size={52}
+            src={me?.avatar || undefined}
+            style={{
+              flexShrink: 0,
+              background: "rgba(255,255,255,0.22)",
+              border: "2px solid rgba(255,255,255,0.5)",
+              fontWeight: 700,
+              fontSize: 20,
+            }}
+          >
+            {firstName?.[0]?.toUpperCase() ?? "🙂"}
+          </Avatar>
+          <div style={{ minWidth: 0 }}>
+            <Text style={{ color: "rgba(255,255,255,0.85)", fontSize: 13 }}>
+              {/* Clock-dependent copy only after client data arrives (no SSR mismatch). */}
+              {me ? greeting(new Date(now)) : "Welcome"}
+            </Text>
+            <Title
+              level={3}
+              style={{ color: "#fff", margin: 0, fontWeight: 800, letterSpacing: "-0.02em" }}
+              ellipsis
+            >
+              {firstName ? `${firstName} 👋` : "Welcome back 👋"}
+            </Title>
+          </div>
+        </Flex>
+        <div className="stu-hero-stats">
+          {[
+            { n: stats.testsToDo, label: "Tests to take", href: "/student/tests" },
+            { n: stats.homeworkToDo, label: "Homework to do", href: "/student/homework" },
+            { n: stats.testsDone, label: "Tests done", href: "/student/tests" },
+          ].map((s) => (
+            <button key={s.label} type="button" className="stu-hero-stat tap" onClick={() => router.push(s.href)}>
+              <strong>{loadingLists ? "–" : s.n}</strong>
+              <span>{s.label}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
+      {/* Up next */}
+      <Card
+        title="Up next"
+        style={{ marginBottom: 20 }}
+        styles={{ body: { padding: 6 }, header: { minHeight: 48 } }}
+      >
+        {loadingLists ? (
+          <div style={{ padding: 12 }}>
+            <Skeleton active title={false} paragraph={{ rows: 3 }} />
+          </div>
+        ) : upNext.length === 0 ? (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description="You're all caught up 🎉"
+            style={{ margin: "16px 0" }}
+          />
+        ) : (
+          upNext.map((u) => {
+            const Icon = u.icon;
+            return (
+              <button key={u.key} type="button" className="stu-row tap" onClick={() => router.push(u.href)}>
+                <span
+                  className="stu-tile"
+                  style={{
+                    width: 38,
+                    height: 38,
+                    borderRadius: 11,
+                    fontSize: 18,
+                    flexShrink: 0,
+                    ["--a" as string]: u.from,
+                    ["--b" as string]: u.to,
+                  }}
+                >
+                  <Icon />
+                </span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <Text strong ellipsis style={{ display: "block" }}>
+                    {u.title}
+                  </Text>
+                  <Text type="secondary" style={{ fontSize: 12.5 }}>
+                    {u.meta}
+                  </Text>
+                </span>
+                <Tag color={u.tag.color} style={{ marginInlineEnd: 0, flexShrink: 0 }}>
+                  {u.tag.label}
+                </Tag>
+              </button>
+            );
+          })
+        )}
+      </Card>
+
       {/* Banner slider */}
-      <Carousel autoplay autoplaySpeed={4000} draggable adaptiveHeight={false}>
+      <Carousel autoplay autoplaySpeed={4500} draggable adaptiveHeight={false}>
         {banners.map((b) => (
           <div key={b.url}>
             <div
@@ -166,7 +338,6 @@ export default function StudentHome() {
                 backgroundSize: "cover",
                 backgroundPosition: "center",
                 backgroundColor: "rgba(0,0,0,0.04)",
-                boxShadow: "0 14px 34px -20px rgba(16,24,40,0.4)",
               }}
             />
           </div>
@@ -177,42 +348,31 @@ export default function StudentHome() {
       <PushToggle />
 
       {/* Section cards */}
-      <Title level={4} style={{ marginTop: 28, marginBottom: 4 }}>
+      <Title level={5} style={{ marginTop: 24, marginBottom: 12 }}>
         Explore
       </Title>
-      <Text type="secondary">Jump into your coaching activities.</Text>
-
-      <Flex wrap gap={16} style={{ marginTop: 16 }}>
+      <div className="stu-grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 200px), 1fr))" }}>
         {SECTIONS.map((s) => {
           const Icon = s.icon;
-          const active = Boolean(s.href);
-          const alert = counts[s.key as WhatsNewSection] ?? 0;
+          const alert = s.key === "ranks" ? 0 : (counts[s.key] ?? 0);
           return (
             <Card
               key={s.key}
-              className={active ? "stu-card" : undefined}
-              hoverable={active}
-              onClick={() => s.href && router.push(s.href)}
-              style={{
-                flex: "1 1 220px",
-                minWidth: 200,
-                opacity: active ? 1 : 0.6,
-                cursor: active ? "pointer" : "default",
-                // Section palette for the accent bar + hover glow (see globals.css).
-                ["--a" as string]: s.from,
-                ["--b" as string]: s.to,
-              }}
-              styles={{ body: { padding: 20 } }}
+              className="stu-card tap"
+              hoverable
+              onClick={() => router.push(s.href)}
+              style={{ ["--a" as string]: s.from, ["--b" as string]: s.to }}
+              styles={{ body: { padding: 16 } }}
             >
               <Flex align="flex-start" justify="space-between" gap={12}>
-                <Badge count={active ? alert : 0} overflowCount={99} offset={[2, -2]}>
+                <Badge count={alert} overflowCount={99} offset={[2, -2]}>
                   <span
                     className="stu-tile"
                     style={{
-                      width: 48,
-                      height: 48,
-                      borderRadius: 14,
-                      fontSize: 23,
+                      width: 44,
+                      height: 44,
+                      borderRadius: 13,
+                      fontSize: 21,
                       ["--a" as string]: s.from,
                       ["--b" as string]: s.to,
                     }}
@@ -220,31 +380,25 @@ export default function StudentHome() {
                     <Icon />
                   </span>
                 </Badge>
-                {active ? (
-                  <Flex align="center" gap={8}>
-                    {alert > 0 && (
-                      <Tag color={s.color} style={{ marginInlineEnd: 0 }}>
-                        {alert} new
-                      </Tag>
-                    )}
-                    <RightOutlined style={{ color: "#9ca3af" }} />
-                  </Flex>
-                ) : (
-                  <Tag color="default" style={{ marginInlineEnd: 0 }}>
-                    Coming soon
-                  </Tag>
-                )}
+                <Flex align="center" gap={8}>
+                  {alert > 0 && (
+                    <Tag color={s.color} style={{ marginInlineEnd: 0 }}>
+                      {alert} new
+                    </Tag>
+                  )}
+                  <RightOutlined style={{ color: "#9ca3af" }} />
+                </Flex>
               </Flex>
-              <Text strong style={{ display: "block", fontSize: 16, marginTop: 14 }}>
+              <Text strong style={{ display: "block", fontSize: 15, marginTop: 12 }}>
                 {s.title}
               </Text>
-              <Text type="secondary" style={{ fontSize: 13 }}>
+              <Text type="secondary" style={{ fontSize: 12.5 }}>
                 {s.desc}
               </Text>
             </Card>
           );
         })}
-      </Flex>
+      </div>
     </PageContainer>
   );
 }

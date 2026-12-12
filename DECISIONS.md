@@ -1079,3 +1079,27 @@ also manages passwords and activation. Batch enrollment codes are removed entire
   code part of D37): no `secret_pass` on batches (field + unique index dropped at
   startup), no `registration_secret_pass` setting, no `REGISTRATION_SECRET_PASS` env.
   Students pick any active batches; the admin's approval is the gate.
+
+## D40 — Student panel UX refresh: focused test player + client-only conveniences (F20) — DONE
+
+**Context (maintainer request, 2026-12-13):** "improve the student panel UI/UX, complete
+properly everything". The student screens worked but read as raw lists: no sense of
+what to do next, a long scroll of every question during a timed test, a sticky test
+header that slid under the app bar, "Back to my tests" buttons that went to the home,
+homework answers lost on reload, and no profile screen.
+
+**Decisions:**
+- **One-question-at-a-time player with a navigator** (the original F6 UI sketch) instead
+  of a long scroll — fewer mis-taps on phones and a clear sense of progress. Answers
+  still autosave through the existing PATCH; nothing about timing/scoring moved.
+- **Mark-for-review and the homework draft live in localStorage**, keyed by test /
+  homework id. They are study aids, not state the server must trust, so no schema or
+  API change; the server still receives answers only via the existing endpoints.
+- **Home "Up next" is computed client-side** from the existing `/api/student/tests` and
+  `/api/student/homework` lists (already batch-scoped server-side) rather than a new
+  aggregate endpoint — no duplicated visibility logic.
+- **One small read-only endpoint, `GET /api/student/me`**, for the greeting + profile:
+  the caller's own name/email/phone/avatar only. Students still can't edit their
+  profile — the admin does (D39).
+- **Shared student kit** (`components/student/ui.tsx`) so tests and homework render
+  options and graded reviews identically.

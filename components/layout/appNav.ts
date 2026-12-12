@@ -73,6 +73,7 @@ const EXACT_TITLES: Record<string, string> = {
   "/student/tests": "My Tests",
   "/student/homework": "Homework",
   "/student/study-material": "Study Material",
+  "/student/profile": "Profile",
   "/leaderboard": "Leaderboard",
 };
 

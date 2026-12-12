@@ -1,32 +1,33 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   App,
   Alert,
   Button,
   Card,
-  Divider,
   Empty,
   Flex,
-  Radio,
+  Progress,
   Result,
-  Space,
-  Spin,
+  Skeleton,
   Tag,
   Typography,
 } from "antd";
 import {
-  CheckCircleTwoTone,
+  CheckCircleFilled,
   DownloadOutlined,
+  ExclamationCircleOutlined,
   EyeOutlined,
   FileImageOutlined,
   FilePdfOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { QuestionContent } from "@/components/QuestionContent";
+import { OptionList, ReviewList, StatTile, type ReviewItem } from "@/components/student/ui";
 import { formatFileSize, isImageMime } from "@/utils/studyMaterial";
+import { DUE_TAG_COLOR, dueInfo, shortDateTime } from "@/utils/studentTime";
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -38,15 +39,6 @@ type HomeworkFile = {
 };
 type Option = { key: string; text: string };
 type Question = { id: string; text: string; options: Option[]; order: number };
-type ReviewItem = {
-  id: string;
-  text: string;
-  options: Option[];
-  correctKey: string;
-  chosenKey: string | null;
-  isCorrect: boolean;
-  explanation: string | null;
-};
 type Attempt = {
   status: "submitted" | "done";
   score?: number | null;
@@ -70,17 +62,41 @@ type Bootstrap = {
   review: ReviewItem[] | null;
 };
 
+const LIST = "/student/homework";
+
+// Unsubmitted MCQ answers are kept as a per-device draft (D40) so a reload or a
+// dropped connection doesn't wipe them. Cleared on submit; never sent until then.
+const draftKey = (id: string) => `nc.hw.${id}.draft`;
+function loadDraft(id: string): Record<string, string> {
+  try {
+    const raw = window.localStorage.getItem(draftKey(id));
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+function storeDraft(id: string, answers: Record<string, string> | null) {
+  try {
+    if (!answers || Object.keys(answers).length === 0) window.localStorage.removeItem(draftKey(id));
+    else window.localStorage.setItem(draftKey(id), JSON.stringify(answers));
+  } catch {
+    /* storage unavailable — the draft just won't survive a reload */
+  }
+}
+
 /**
- * Student homework detail (F14). MCQ → attempt & submit once (graded), then review.
- * PDF/image → view/download, then mark done (no upload back).
+ * Student homework detail (F14 / F20). MCQ → attempt & submit once (graded), then
+ * review. PDF/image → view/download, then mark done (no upload back).
  */
 export default function StudentHomeworkDetail() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
 
   const [data, setData] = useState<Bootstrap | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [review, setReview] = useState<ReviewItem[] | null>(null);
@@ -94,14 +110,22 @@ export default function StudentHomeworkDetail() {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error || "Could not load homework");
         if (!active) return;
-        setData(body);
-        setAttempt(body.attempt);
-        setReview(body.review);
+        const boot = body as Bootstrap;
+        setData(boot);
+        setAttempt(boot.attempt);
+        setReview(boot.review);
+        setLoadError(null);
+        if (boot.attempt) storeDraft(id, null);
+        else {
+          // Restore only answers that still match a current question + option.
+          const draft = loadDraft(id);
+          const valid: Record<string, string> = {};
+          for (const q of boot.questions)
+            if (draft[q.id] && q.options.some((o) => o.key === draft[q.id])) valid[q.id] = draft[q.id];
+          setAnswers(valid);
+        }
       } catch (err) {
-        if (active)
-          message.error(
-            err instanceof Error ? err.message : "Could not load homework"
-          );
+        if (active) setLoadError(err instanceof Error ? err.message : "Could not load homework");
       } finally {
         if (active) setLoading(false);
       }
@@ -109,7 +133,18 @@ export default function StudentHomeworkDetail() {
     return () => {
       active = false;
     };
-  }, [id, message]);
+  }, [id, reloadKey]);
+
+  const pick = useCallback(
+    (questionId: string, key: string) => {
+      setAnswers((prev) => {
+        const next = { ...prev, [questionId]: key };
+        storeDraft(id, next);
+        return next;
+      });
+    },
+    [id]
+  );
 
   const openFile = async (fileId: string, mode: "view" | "download") => {
     try {
@@ -123,6 +158,11 @@ export default function StudentHomeworkDetail() {
       message.error(err instanceof Error ? err.message : "Could not open the file");
     }
   };
+
+  const answeredCount = useMemo(
+    () => (data ? data.questions.filter((q) => answers[q.id] != null).length : 0),
+    [data, answers]
+  );
 
   const submitMcq = async () => {
     if (!data) return;
@@ -141,6 +181,7 @@ export default function StudentHomeworkDetail() {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || "Could not submit");
+      storeDraft(id, null);
       setReview(body.review);
       setAttempt({
         status: "submitted",
@@ -149,12 +190,29 @@ export default function StudentHomeworkDetail() {
         correct_count: body.correctCount,
         submitted_at: body.submittedAt,
       });
+      window.scrollTo({ top: 0, behavior: "smooth" });
       message.success("Homework submitted!");
     } catch (err) {
       message.error(err instanceof Error ? err.message : "Could not submit");
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const confirmSubmit = () => {
+    if (!data) return;
+    const unanswered = data.questions.length - answeredCount;
+    modal.confirm({
+      title: "Submit homework?",
+      icon: <ExclamationCircleOutlined />,
+      content:
+        unanswered > 0
+          ? `${unanswered} question${unanswered === 1 ? " is" : "s are"} unanswered and will score zero. You can only submit once.`
+          : "You can only submit once.",
+      okText: "Submit",
+      cancelText: "Keep working",
+      onOk: submitMcq,
+    });
   };
 
   const markDone = async () => {
@@ -175,9 +233,9 @@ export default function StudentHomeworkDetail() {
   if (loading) {
     return (
       <PageContainer max={820}>
-        <div style={{ display: "flex", justifyContent: "center", padding: 48 }}>
-          <Spin />
-        </div>
+        <Card>
+          <Skeleton active paragraph={{ rows: 5 }} />
+        </Card>
       </PageContainer>
     );
   }
@@ -186,12 +244,22 @@ export default function StudentHomeworkDetail() {
     return (
       <PageContainer max={820}>
         <Result
-          status="404"
-          title="Homework not found"
+          status="warning"
+          title="Couldn't open this homework"
+          subTitle={loadError ?? "It may have been removed."}
           extra={
-            <Button type="primary" onClick={() => router.push("/student/homework")}>
-              Back to homework
-            </Button>
+            <Flex gap={8} justify="center" wrap>
+              <Button
+                type="primary"
+                onClick={() => {
+                  setLoading(true);
+                  setReloadKey((k) => k + 1);
+                }}
+              >
+                Try again
+              </Button>
+              <Button onClick={() => router.push(LIST)}>Back to homework</Button>
+            </Flex>
           }
         />
       </PageContainer>
@@ -200,225 +268,199 @@ export default function StudentHomeworkDetail() {
 
   const hw = data.homework;
   const submitted = attempt != null;
+  const due = submitted ? null : dueInfo(hw.due_at);
+  const total = data.questions.length;
 
   return (
     <PageContainer max={820}>
-      <Title level={3} style={{ marginBottom: 4 }}>
-        {hw.title}
-      </Title>
-      <Space wrap style={{ marginBottom: 8 }}>
-        {hw.batch_name ? <Tag>{hw.batch_name}</Tag> : null}
-        <Tag color={hw.type === "mcq" ? "purple" : "blue"}>
-          {hw.type === "mcq" ? "MCQ" : "PDF / Image"}
-        </Tag>
-        {hw.due_at ? (
-          <Text type="secondary">Due {new Date(hw.due_at).toLocaleString()}</Text>
+      {/* Header */}
+      <Card style={{ marginBottom: 16 }} styles={{ body: { padding: "clamp(16px, 4vw, 22px)" } }}>
+        <Flex gap={6} wrap style={{ marginBottom: 8 }}>
+          <Tag color={hw.type === "mcq" ? "purple" : "blue"} style={{ marginInlineEnd: 0 }}>
+            {hw.type === "mcq" ? "MCQ" : "PDF / Image"}
+          </Tag>
+          {hw.batch_name ? <Tag style={{ marginInlineEnd: 0 }}>{hw.batch_name}</Tag> : null}
+          {submitted ? (
+            <Tag icon={<CheckCircleFilled />} color="success" style={{ marginInlineEnd: 0 }}>
+              {attempt?.status === "done" ? "Done" : "Submitted"}
+            </Tag>
+          ) : due ? (
+            <Tag color={DUE_TAG_COLOR[due.tone]} style={{ marginInlineEnd: 0 }}>
+              {due.label}
+            </Tag>
+          ) : null}
+        </Flex>
+        <Title level={3} style={{ margin: 0 }}>
+          {hw.title}
+        </Title>
+        {hw.due_at && (
+          <Text type="secondary" style={{ fontSize: 13 }}>
+            Due {shortDateTime(hw.due_at)}
+          </Text>
+        )}
+        {hw.description ? (
+          <Paragraph
+            type="secondary"
+            style={{ marginTop: 10, marginBottom: 0, whiteSpace: "pre-line" }}
+            ellipsis={{ rows: 4, expandable: true, symbol: "more" }}
+          >
+            {hw.description}
+          </Paragraph>
         ) : null}
-      </Space>
-      {hw.description ? <Paragraph type="secondary">{hw.description}</Paragraph> : null}
+      </Card>
 
       {/* ---------- FILE HOMEWORK ---------- */}
       {hw.type === "file" && (
-        <Card>
-          <Space direction="vertical" style={{ width: "100%", marginBottom: 16 }} size={10}>
+        <>
+          <Card title="Files" styles={{ body: { padding: 16 } }} style={{ marginBottom: 16 }}>
             {hw.files.length === 0 ? (
               <Text type="secondary">No files attached.</Text>
             ) : (
-              hw.files.map((f) => {
-                const image = isImageMime(f.mime_type);
-                return (
-                  <Flex key={f.id} align="center" gap={12} wrap>
-                    <span
-                      className="stu-tile"
-                      style={{
-                        width: 36,
-                        height: 36,
-                        borderRadius: 10,
-                        fontSize: 18,
-                        flexShrink: 0,
-                        ["--a" as string]: image ? "#0ea5e9" : "#f43f5e",
-                        ["--b" as string]: image ? "#06b6d4" : "#dc2626",
-                      }}
-                    >
-                      {image ? <FileImageOutlined /> : <FilePdfOutlined />}
-                    </span>
-                    <div style={{ flex: "1 1 200px", minWidth: 0 }}>
-                      <Text ellipsis style={{ display: "block" }}>
-                        {f.file_name}
-                      </Text>
-                      <Text type="secondary" style={{ fontSize: 12 }}>
-                        {formatFileSize(f.file_size)}
-                      </Text>
-                    </div>
-                    <Space>
-                      <Button
-                        size="small"
-                        icon={<EyeOutlined />}
-                        onClick={() => openFile(f.id, "view")}
+              <Flex vertical gap={14}>
+                {hw.files.map((f) => {
+                  const image = isImageMime(f.mime_type);
+                  return (
+                    <Flex key={f.id} align="center" gap={12} wrap>
+                      <span
+                        className="stu-tile"
+                        style={{
+                          width: 40,
+                          height: 40,
+                          borderRadius: 10,
+                          fontSize: 19,
+                          flexShrink: 0,
+                          ["--a" as string]: image ? "#0ea5e9" : "#f43f5e",
+                          ["--b" as string]: image ? "#06b6d4" : "#dc2626",
+                        }}
                       >
-                        View
-                      </Button>
-                      <Button
-                        size="small"
-                        icon={<DownloadOutlined />}
-                        onClick={() => openFile(f.id, "download")}
-                      >
-                        Download
-                      </Button>
-                    </Space>
-                  </Flex>
-                );
-              })
+                        {image ? <FileImageOutlined /> : <FilePdfOutlined />}
+                      </span>
+                      <div style={{ flex: "1 1 160px", minWidth: 0 }}>
+                        <Text ellipsis style={{ display: "block" }}>
+                          {f.file_name}
+                        </Text>
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                          {image ? "Image" : "PDF"} · {formatFileSize(f.file_size)}
+                        </Text>
+                      </div>
+                      <Flex gap={8}>
+                        <Button icon={<EyeOutlined />} onClick={() => openFile(f.id, "view")}>
+                          View
+                        </Button>
+                        <Button
+                          icon={<DownloadOutlined />}
+                          aria-label={`Download ${f.file_name}`}
+                          onClick={() => openFile(f.id, "download")}
+                        />
+                      </Flex>
+                    </Flex>
+                  );
+                })}
+              </Flex>
             )}
-          </Space>
-          <Divider />
+          </Card>
           {submitted ? (
             <Alert
               type="success"
               showIcon
               message="You marked this homework done."
               description={
-                attempt?.submitted_at
-                  ? `Completed on ${new Date(attempt.submitted_at).toLocaleString()}`
-                  : undefined
+                attempt?.submitted_at ? `Completed ${shortDateTime(attempt.submitted_at)}` : undefined
               }
             />
           ) : (
-            <Space direction="vertical" style={{ width: "100%" }}>
-              <Text type="secondary">
-                Read the file above, then mark this homework as done.
-              </Text>
-              <Button type="primary" loading={submitting} onClick={markDone}>
-                Mark as done
-              </Button>
-            </Space>
+            <div className="stu-sticky-bottom above-nav">
+              <Card styles={{ body: { padding: 12 } }}>
+                <Flex align="center" gap={12} wrap>
+                  <Text type="secondary" style={{ flex: "1 1 200px" }}>
+                    Finished reading? Mark this homework as done.
+                  </Text>
+                  <Button type="primary" size="large" loading={submitting} onClick={markDone}>
+                    Mark as done
+                  </Button>
+                </Flex>
+              </Card>
+            </div>
           )}
-        </Card>
+        </>
       )}
 
       {/* ---------- MCQ HOMEWORK ---------- */}
       {hw.type === "mcq" && (
         <>
           {submitted && (
-            <Card
-              className="stu-rail"
-              style={{ marginBottom: 16, ["--a" as string]: "#10b981", ["--b" as string]: "#059669" }}
-              styles={{ body: { paddingLeft: 24 } }}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))",
+                gap: 10,
+                marginBottom: 20,
+              }}
             >
-              <Flex gap={40} wrap align="flex-end">
-                <div>
-                  <Text type="secondary" style={{ fontSize: 12 }}>
-                    <CheckCircleTwoTone twoToneColor="#16a34a" /> Score
-                  </Text>
-                  <div
-                    className="stu-gradient-text"
-                    style={{
-                      fontSize: 34,
-                      fontWeight: 800,
-                      lineHeight: 1.1,
-                      letterSpacing: "-0.02em",
-                      ["--a" as string]: "#10b981",
-                      ["--b" as string]: "#059669",
-                    }}
-                  >
-                    {attempt?.score ?? 0}
-                    <span style={{ fontSize: 16, fontWeight: 600 }}>
-                      {" "}/ {attempt?.max_score ?? 0}
-                    </span>
-                  </div>
-                </div>
-                <div>
-                  <Text type="secondary" style={{ fontSize: 12 }}>
-                    Correct
-                  </Text>
-                  <div style={{ fontSize: 34, fontWeight: 800, lineHeight: 1.1, letterSpacing: "-0.02em" }}>
-                    {attempt?.correct_count ?? 0}
-                    <span style={{ fontSize: 16, fontWeight: 600, color: "var(--muted-foreground)" }}>
-                      {" "}/ {data.questions.length}
-                    </span>
-                  </div>
-                </div>
-              </Flex>
-            </Card>
+              <StatTile
+                label="Score"
+                value={attempt?.score ?? 0}
+                suffix={`/ ${attempt?.max_score ?? 0}`}
+                from="#10b981"
+                to="#059669"
+              />
+              <StatTile label="Correct" value={attempt?.correct_count ?? 0} suffix={`/ ${total}`} />
+            </div>
           )}
 
-          {data.questions.length === 0 ? (
+          {total === 0 ? (
             <Card>
               <Empty description="This homework has no questions." />
             </Card>
           ) : submitted && review ? (
-            // Graded review
-            <Space direction="vertical" style={{ width: "100%" }} size="middle">
-              {review.map((q, i) => (
-                <Card key={q.id} size="small">
-                  <div style={{ fontWeight: 600 }}>
-                    <Text strong>{i + 1}. </Text>
-                    <QuestionContent value={q.text} style={{ display: "inline", fontWeight: 600 }} />
-                  </div>
-                  <Space direction="vertical" size={2} style={{ margin: "8px 0", width: "100%" }}>
-                    {q.options.map((o) => {
-                      const isCorrect = o.key === q.correctKey;
-                      const isChosen = o.key === q.chosenKey;
-                      return (
-                        <Text
-                          key={o.key}
-                          type={isCorrect ? "success" : isChosen ? "danger" : undefined}
-                          strong={isCorrect || isChosen}
-                        >
-                          {o.key}. {o.text}
-                          {isCorrect ? "  ✓ correct" : isChosen ? "  ✗ your answer" : ""}
-                        </Text>
-                      );
-                    })}
-                  </Space>
-                  {q.chosenKey == null && (
-                    <Tag color="warning">Not answered</Tag>
-                  )}
-                  {q.explanation ? (
-                    <div style={{ marginTop: 8, color: "var(--muted-foreground)" }}>
-                      <QuestionContent value={q.explanation} />
-                    </div>
-                  ) : null}
-                </Card>
-              ))}
-            </Space>
-          ) : (
-            // Attempt form
             <>
-              <Space direction="vertical" style={{ width: "100%" }} size="middle">
+              <Title level={5} style={{ marginBottom: 12 }}>
+                Answer review
+              </Title>
+              <ReviewList items={review} />
+            </>
+          ) : submitted ? (
+            <Alert type="success" showIcon message="Submitted." />
+          ) : (
+            <>
+              <Card styles={{ body: { padding: "12px 16px" } }} style={{ marginBottom: 12 }}>
+                <Flex justify="space-between" align="center" gap={12}>
+                  <Text strong>
+                    {answeredCount}/{total} answered
+                  </Text>
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    Draft saved on this device
+                  </Text>
+                </Flex>
+                <Progress
+                  percent={total ? Math.round((answeredCount / total) * 100) : 0}
+                  showInfo={false}
+                  size="small"
+                  strokeColor={{ from: "#8b5cf6", to: "#d946ef" }}
+                  style={{ margin: "6px 0 0" }}
+                />
+              </Card>
+              <Flex vertical gap={12}>
                 {data.questions.map((q, i) => (
-                  <Card key={q.id} size="small">
-                    <div style={{ fontWeight: 600 }}>
-                      <Text strong>{i + 1}. </Text>
+                  <Card key={q.id} styles={{ body: { padding: 16 } }}>
+                    <div style={{ fontWeight: 600, fontSize: 15, lineHeight: 1.55, marginBottom: 12 }}>
+                      <Text strong>Q{i + 1}. </Text>
                       <QuestionContent value={q.text} style={{ display: "inline", fontWeight: 600 }} />
                     </div>
-                    <Radio.Group
-                      style={{ width: "100%", marginTop: 8 }}
+                    <OptionList
+                      name={`Question ${i + 1}`}
+                      options={q.options}
                       value={answers[q.id]}
-                      onChange={(e) =>
-                        setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
-                      }
-                    >
-                      <Space direction="vertical" style={{ width: "100%" }}>
-                        {q.options.map((o) => (
-                          <Radio key={o.key} value={o.key}>
-                            {o.key}. {o.text}
-                          </Radio>
-                        ))}
-                      </Space>
-                    </Radio.Group>
+                      onChange={(k) => pick(q.id, k)}
+                    />
                   </Card>
                 ))}
-              </Space>
-              <Divider />
-              <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                <Button type="primary" loading={submitting} onClick={submitMcq}>
-                  Submit homework
+              </Flex>
+              <div className="stu-sticky-bottom above-nav">
+                <Button type="primary" size="large" block loading={submitting} onClick={confirmSubmit}>
+                  Submit homework ({answeredCount}/{total})
                 </Button>
               </div>
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                You can submit once. Unanswered questions score zero.
-              </Text>
             </>
           )}
         </>

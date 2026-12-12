@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeft, LogOut, MoreVertical, Settings } from "lucide-react";
+import { ArrowLeft, LogOut, MoreVertical, Settings, UserRound } from "lucide-react";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { NCLogo } from "@/components/layout/NCLogo";
 import { useBatches } from "@/components/providers/BatchProvider";
@@ -24,7 +24,7 @@ import {
 
 const BAR = "h-14"; // 56px — Material top app bar height
 
-async function logout(router: ReturnType<typeof useRouter>) {
+export async function logout(router: ReturnType<typeof useRouter>) {
   await fetch("/api/auth/logout", { method: "POST" });
   // The logout route reliably clears the session cookies, so a soft navigation
   // is enough here. `replace` (not push) drops the old dashboard from history so
@@ -191,6 +191,16 @@ export function AppBar() {
                   aria-hidden
                 />
                 <div className="absolute right-0 z-50 mt-1 w-44 overflow-hidden rounded-xl border border-border bg-card py-1 shadow-lg">
+                  {section === "student" && (
+                    <Link
+                      href="/student/profile"
+                      onClick={() => setMenuOpen(false)}
+                      className="tap flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium text-foreground hover:bg-muted"
+                    >
+                      <UserRound className="h-4 w-4" />
+                      My profile
+                    </Link>
+                  )}
                   <button
                     onClick={onLogout}
                     disabled={loggingOut}
