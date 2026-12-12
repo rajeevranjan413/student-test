@@ -1,7 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Card, Empty, Spin, Typography } from "antd";
+import { Card, Empty, Typography } from "antd";
+import { CardGridSkeleton } from "./ui";
 import { RightOutlined } from "@ant-design/icons";
 import { formatBatchTiming } from "@/utils/batch";
 
@@ -42,13 +43,7 @@ export function BatchPicker({
   onSelect: (batchId: string) => void;
   empty: ReactNode;
 }) {
-  if (loading) {
-    return (
-      <div style={{ display: "flex", justifyContent: "center", padding: 48 }}>
-        <Spin />
-      </div>
-    );
-  }
+  if (loading) return <CardGridSkeleton count={6} min={260} />;
 
   if (batches.length === 0) {
     return <Card>{empty ?? <Empty description="No batches yet." />}</Card>;

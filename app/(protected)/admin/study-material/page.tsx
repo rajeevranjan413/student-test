@@ -81,7 +81,11 @@ export default function AdminStudyMaterialPage() {
   const [materials, setMaterials] = useState<StudyMaterial[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const { current, push, back, jumpTo } = useDrillStack<View>({ mode: "batches" });
+  // The drill path survives leaving and returning to this screen (F22 / D42).
+  const { current, push, back, jumpTo, restore } = useDrillStack<View>(
+    { mode: "batches" },
+    "nc.admin.study.drill"
+  );
 
   // Add-subject modal (opened from a batch's subjects view)
   const [subjectOpen, setSubjectOpen] = useState(false);
@@ -102,21 +106,30 @@ export default function AdminStudyMaterialPage() {
       fetch("/api/subjects"),
       fetch("/api/study-materials"),
     ]);
-    if (sRes.ok) setSubjects(await sRes.json());
+    const subs: Subject[] = sRes.ok ? await sRes.json() : [];
+    if (sRes.ok) setSubjects(subs);
     if (mRes.ok) setMaterials(await mRes.json());
+    return subs;
   }, []);
 
   useEffect(() => {
     (async () => {
       try {
         const bRes = await fetch("/api/batches");
-        if (bRes.ok) setBatches(await bRes.json());
-        await loadData();
+        const b: Batch[] = bRes.ok ? await bRes.json() : [];
+        setBatches(b);
+        const subs = await loadData();
+        restore(
+          (v) =>
+            v.mode === "batches" ||
+            (b.some((x) => x.id === v.batchId) &&
+              (v.mode !== "notes" || subs.some((x) => x.id === v.subjectId)))
+        );
       } finally {
         setLoading(false);
       }
     })();
-  }, [loadData]);
+  }, [loadData, restore]);
 
   const subjectsByBatch = useMemo(() => {
     const m = new Map<string, Subject[]>();

@@ -2,30 +2,12 @@
 
 import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  App,
-  Button,
-  Card,
-  Empty,
-  Flex,
-  Form,
-  Input,
-  Spin,
-  Typography,
-} from "antd";
-import { ArrowLeftOutlined } from "@ant-design/icons";
+import { App, Button, Card, Empty, Form, Skeleton } from "antd";
+import { ArrowLeftOutlined, EditOutlined } from "@ant-design/icons";
 import { PageContainer } from "@/components/layout/PageContainer";
+import { BatchForm, type BatchFormValues } from "@/components/admin/BatchForm";
+import { AdminPageHeader } from "@/components/admin/ui";
 import { toTimeInputValue } from "@/utils/batch";
-
-const { Title } = Typography;
-
-type BatchForm = {
-  name: string;
-  start_time: string;
-  end_time: string;
-  description?: string;
-  exam_level?: string;
-};
 
 export default function EditBatchPage({
   params,
@@ -35,7 +17,7 @@ export default function EditBatchPage({
   const { id } = use(params);
   const router = useRouter();
   const { message } = App.useApp();
-  const [form] = Form.useForm<BatchForm>();
+  const [form] = Form.useForm<BatchFormValues>();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,18 +48,18 @@ export default function EditBatchPage({
     })();
   }, [id, form]);
 
-  const onFinish = async (values: BatchForm) => {
+  const onFinish = async (values: BatchFormValues) => {
     setSaving(true);
     try {
       const res = await fetch(`/api/batches/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: values.name,
+          name: values.name.trim(),
           start_time: values.start_time,
           end_time: values.end_time,
-          description: values.description || null,
-          exam_level: values.exam_level || null,
+          description: values.description?.trim() || null,
+          exam_level: values.exam_level?.trim() || null,
         }),
       });
       if (!res.ok)
@@ -92,13 +74,6 @@ export default function EditBatchPage({
       setSaving(false);
     }
   };
-
-  if (loading)
-    return (
-      <Flex justify="center" style={{ padding: 64 }}>
-        <Spin size="large" />
-      </Flex>
-    );
 
   if (error)
     return (
@@ -117,62 +92,24 @@ export default function EditBatchPage({
     );
 
   return (
-    <PageContainer max={640}>
-      <Button
-        type="text"
-        icon={<ArrowLeftOutlined />}
-        onClick={() => router.push(`/admin/batches/${id}`)}
-        style={{ marginBottom: 8, paddingLeft: 0 }}
-      >
-        Batch
-      </Button>
-
-      <Title level={3} style={{ margin: "0 0 16px" }}>
-        Edit batch
-      </Title>
-
+    <PageContainer max={680}>
+      <AdminPageHeader
+        icon={<EditOutlined />}
+        title="Edit batch"
+        subtitle="Changes apply to everyone in this batch."
+      />
       <Card>
-        <Form form={form} layout="vertical" onFinish={onFinish}>
-          <Form.Item
-            name="name"
-            label="Batch name"
-            rules={[{ required: true, message: "Enter a batch name" }]}
-          >
-            <Input placeholder="e.g. Fall 2026 - Section A" />
-          </Form.Item>
-          <Flex gap={16}>
-            <Form.Item
-              name="start_time"
-              label="Start time"
-              rules={[{ required: true, message: "Enter a start time" }]}
-              style={{ flex: 1 }}
-            >
-              <Input type="time" />
-            </Form.Item>
-            <Form.Item
-              name="end_time"
-              label="End time"
-              rules={[{ required: true, message: "Enter an end time" }]}
-              style={{ flex: 1 }}
-            >
-              <Input type="time" />
-            </Form.Item>
-          </Flex>
-          <Form.Item name="exam_level" label="Exam level">
-            <Input placeholder="Optional" />
-          </Form.Item>
-          <Form.Item name="description" label="Description">
-            <Input.TextArea rows={3} placeholder="Optional" />
-          </Form.Item>
-          <Flex gap={8} justify="flex-end">
-            <Button onClick={() => router.push(`/admin/batches/${id}`)}>
-              Cancel
-            </Button>
-            <Button type="primary" htmlType="submit" loading={saving}>
-              Save changes
-            </Button>
-          </Flex>
-        </Form>
+        {/* The form stays mounted while loading so setFieldsValue has a target. */}
+        {loading && <Skeleton active paragraph={{ rows: 6 }} />}
+        <div style={{ display: loading ? "none" : undefined }}>
+          <BatchForm
+            form={form}
+            onFinish={onFinish}
+            saving={saving}
+            submitLabel="Save changes"
+            onCancel={() => router.push(`/admin/batches/${id}`)}
+          />
+        </div>
       </Card>
     </PageContainer>
   );

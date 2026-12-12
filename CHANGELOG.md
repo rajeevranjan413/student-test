@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 2026-12-13 — Admin panel UX refresh (F22)
+
+- **Dashboard:** greeting, quick actions (New test / homework / notes / batch), counts
+  incl. homework and a pending-requests badge, a **Needs attention** list (requests to
+  review, tests open now, unpublished drafts, homework due this week, empty batches) and
+  **Upcoming tests**. Skeletons while loading.
+- **Tests & Homework:** "By batch / All" switch; search + status filter (and type for
+  homework) across every batch; Create inside a batch now preselects it; homework tiles
+  fixed for dark mode.
+- **Back keeps your place:** Tests, Homework and Study Material remember the batch /
+  subject you were in (sessionStorage), so returning from a detail page lands there.
+- **Batches:** search, skeleton grid; **New batch** rebuilt in antd sharing one form with
+  Edit (adds course + description, end-after-start check).
+- Shared admin kit `components/admin/ui.tsx` (page header, status tags, skeletons).
+
 ## 2026-12-13 — Student self-service profile (F21) + new home banner slider
 
 - `/student/profile`: students change their **photo** (tap the avatar; resized in the

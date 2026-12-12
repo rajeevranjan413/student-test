@@ -1,32 +1,30 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import {
-  Button,
-  Card,
-  Col,
-  Empty,
-  Row,
-  Space,
-  Spin,
-  Typography,
-  theme,
-} from "antd";
+import { Badge, Button, Card, Col, Empty, Flex, Row, Skeleton, Space, Typography, theme } from "antd";
 import {
   BookOutlined,
   CalendarOutlined,
   CheckCircleFilled,
   ClockCircleOutlined,
   EditOutlined,
+  ExclamationCircleOutlined,
   FileTextOutlined,
+  FolderAddOutlined,
   MinusCircleFilled,
+  PlayCircleOutlined,
   PlusOutlined,
   RightOutlined,
+  SmileOutlined,
+  SolutionOutlined,
   TeamOutlined,
+  UserAddOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@/components/layout/PageContainer";
+import { fmtDateTime } from "@/components/admin/ui";
 import { formatBatchTiming } from "@/utils/batch";
+import { greeting } from "@/utils/studentTime";
 
 const { Title, Text } = Typography;
 
@@ -39,18 +37,38 @@ type Batch = {
   test_count?: number;
 };
 
-type Student = { id: string };
+type Student = { id: string; status?: "pending" | "approved" };
 
 type Test = {
   id: string;
   title: string;
   status: "draft" | "published" | "closed";
   batch_name: string | null;
+  scheduled_at: string | null;
+  duration_minutes: number | null;
   created_at: string | null;
 };
 
-function fmt(dt: string | null) {
-  return dt ? new Date(dt).toLocaleDateString() : "—";
+type Homework = {
+  id: string;
+  title: string;
+  is_published: boolean;
+  due_at: string | null;
+  batch_name: string | null;
+};
+
+const DAY = 24 * 60 * 60 * 1000;
+
+const ms = (iso: string | null) => (iso ? Date.parse(iso) : 0);
+
+async function getList<T>(url: string): Promise<T[]> {
+  try {
+    const r = await fetch(url);
+    const data = r.ok ? await r.json() : [];
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
 }
 
 type Tone = { badge: string; shadow: string; tint: string; ink: string };
@@ -295,75 +313,193 @@ function StatCard({
   );
 }
 
+type Todo = {
+  key: string;
+  tone: keyof typeof TONES;
+  icon: ReactNode;
+  title: string;
+  hint: string;
+  href: string;
+};
+
+const QUICK: { label: string; icon: ReactNode; href: string; tone: keyof typeof TONES }[] = [
+  { label: "New test", icon: <FileTextOutlined />, href: "/admin/quizzes/new", tone: "emerald" },
+  { label: "New homework", icon: <SolutionOutlined />, href: "/admin/homework/new", tone: "violet" },
+  { label: "Add notes", icon: <FolderAddOutlined />, href: "/admin/study-material", tone: "blue" },
+  { label: "New batch", icon: <BookOutlined />, href: "/admin/batches/new", tone: "amber" },
+];
+
+/**
+ * Admin dashboard (F9, refreshed in F22): greeting, quick actions, counts, a
+ * "Needs attention" list derived from the existing list endpoints (D42), upcoming
+ * tests and batches. Every list degrades to empty on failure.
+ */
 export default function AdminHomePage() {
   const router = useRouter();
+  const { token } = theme.useToken();
   const [batches, setBatches] = useState<Batch[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [tests, setTests] = useState<Test[]>([]);
+  const [homework, setHomework] = useState<Homework[]>([]);
   const [loading, setLoading] = useState(true);
+  // Clock captured when the data arrives — keeps render pure and SSR-safe.
+  const [now, setNow] = useState(0);
 
   useEffect(() => {
     (async () => {
-      try {
-        const [b, s, t] = await Promise.all([
-          fetch("/api/batches").then((r) => (r.ok ? r.json() : [])),
-          fetch("/api/students").then((r) => (r.ok ? r.json() : [])),
-          fetch("/api/tests").then((r) => (r.ok ? r.json() : [])),
-        ]);
-        setBatches(Array.isArray(b) ? b : []);
-        setStudents(Array.isArray(s) ? s : []);
-        setTests(Array.isArray(t) ? t : []);
-      } finally {
-        setLoading(false);
-      }
+      const [b, s, t, h] = await Promise.all([
+        getList<Batch>("/api/batches"),
+        getList<Student>("/api/students"),
+        getList<Test>("/api/tests"),
+        getList<Homework>("/api/homework"),
+      ]);
+      setBatches(b);
+      setStudents(s);
+      setTests(t);
+      setHomework(h);
+      setNow(Date.now());
+      setLoading(false);
     })();
   }, []);
 
+  const pending = students.filter((s) => s.status === "pending").length;
+  const approved = students.length - pending;
   const publishedCount = tests.filter((t) => t.status === "published").length;
+
+  const upcoming = useMemo(
+    () =>
+      tests
+        .filter((t) => t.status !== "closed" && t.scheduled_at && ms(t.scheduled_at) > now)
+        .sort((a, b) => ms(a.scheduled_at) - ms(b.scheduled_at))
+        .slice(0, 5),
+    [tests, now]
+  );
+
+  const todos = useMemo<Todo[]>(() => {
+    const out: Todo[] = [];
+    const drafts = tests.filter((t) => t.status === "draft");
+    const live = tests.filter(
+      (t) => t.status === "published" && t.scheduled_at && ms(t.scheduled_at) <= now
+    );
+    const dueSoon = homework.filter(
+      (h) => h.is_published && h.due_at && ms(h.due_at) >= now && ms(h.due_at) - now <= 7 * DAY
+    );
+    const emptyBatches = batches.filter((b) => (b.student_count ?? 0) === 0);
+    const one = <T extends { id: string }>(list: T[], base: string) =>
+      list.length === 1 ? `${base}/${list[0].id}` : base;
+
+    if (pending > 0)
+      out.push({
+        key: "requests",
+        tone: "amber",
+        icon: <UserAddOutlined />,
+        title: `${pending} registration request${pending === 1 ? "" : "s"} to review`,
+        hint: "Approve, edit or reject new students",
+        href: "/admin/students",
+      });
+    if (live.length > 0)
+      out.push({
+        key: "live",
+        tone: "emerald",
+        icon: <PlayCircleOutlined />,
+        title: `${live.length} test${live.length === 1 ? " is" : "s are"} open now`,
+        hint: "See who has taken it, who is late and who missed it",
+        href: one(live, "/admin/quizzes"),
+      });
+    if (drafts.length > 0)
+      out.push({
+        key: "drafts",
+        tone: "violet",
+        icon: <EditOutlined />,
+        title: `${drafts.length} draft test${drafts.length === 1 ? "" : "s"} not published`,
+        hint: "Students can't see a draft until you publish it",
+        href: one(drafts, "/admin/quizzes"),
+      });
+    if (dueSoon.length > 0)
+      out.push({
+        key: "due",
+        tone: "blue",
+        icon: <SolutionOutlined />,
+        title: `${dueSoon.length} homework due this week`,
+        hint: dueSoon.slice(0, 2).map((h) => h.title).join(" · "),
+        href: one(dueSoon, "/admin/homework"),
+      });
+    if (emptyBatches.length > 0)
+      out.push({
+        key: "empty",
+        tone: "rose",
+        icon: <ExclamationCircleOutlined />,
+        title: `${emptyBatches.length} batch${emptyBatches.length === 1 ? " has" : "es have"} no students`,
+        hint: emptyBatches.slice(0, 3).map((b) => b.name).join(" · "),
+        href: one(emptyBatches, "/admin/batches"),
+      });
+    return out;
+  }, [tests, homework, batches, pending, now]);
 
   if (loading)
     return (
-      <div style={{ display: "flex", justifyContent: "center", padding: 64 }}>
-        <Spin size="large" />
-      </div>
+      <PageContainer>
+        <Skeleton active title={{ width: 220 }} paragraph={{ rows: 1, width: 160 }} />
+        <Row gutter={[16, 16]} style={{ marginTop: 20 }}>
+          {[0, 1, 2, 3].map((i) => (
+            <Col key={i} xs={12} lg={6}>
+              <Card>
+                <Skeleton active avatar={{ shape: "square" }} title={false} paragraph={{ rows: 2 }} />
+              </Card>
+            </Col>
+          ))}
+        </Row>
+        <Card style={{ marginTop: 16 }}>
+          <Skeleton active paragraph={{ rows: 4 }} />
+        </Card>
+      </PageContainer>
     );
 
   return (
     <PageContainer>
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 12,
-          marginBottom: 4,
-        }}
-      >
-        <div>
-          <Title level={3} style={{ margin: 0 }}>
-            Overview
-          </Title>
-          <Text type="secondary">
-            Batches, students, and tests across your coaching center.
-          </Text>
-        </div>
-        <Space>
-          <Button icon={<PlusOutlined />} onClick={() => router.push("/admin/batches/new")}>
-            New batch
-          </Button>
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={() => router.push("/admin/quizzes/new")}
-          >
-            New test
-          </Button>
-        </Space>
+      <div style={{ marginBottom: 20 }}>
+        <Text type="secondary">{greeting(new Date(now))}</Text>
+        <Title level={3} style={{ margin: 0 }}>
+          Overview
+        </Title>
       </div>
 
-      <Row gutter={[16, 16]} style={{ marginTop: 20 }}>
-        <Col xs={24} sm={8}>
+      {/* Quick actions */}
+      <div
+        style={{
+          display: "grid",
+          gap: 12,
+          gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 160px), 1fr))",
+          marginBottom: 16,
+        }}
+      >
+        {QUICK.map((a) => (
+          <button key={a.label} type="button" className="adm-quick tap" onClick={() => router.push(a.href)}>
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: 36,
+                height: 36,
+                borderRadius: 10,
+                fontSize: 17,
+                color: "#fff",
+                background: TONES[a.tone].badge,
+                flexShrink: 0,
+              }}
+            >
+              {a.icon}
+            </span>
+            <span style={{ fontWeight: 600 }}>{a.label}</span>
+            <PlusOutlined style={{ marginLeft: "auto", opacity: 0.45, fontSize: 12 }} />
+          </button>
+        ))}
+      </div>
+
+      {/* Counts */}
+      <Row gutter={[16, 16]}>
+        <Col xs={12} lg={6}>
           <StatCard
             tone="blue"
             icon={<BookOutlined />}
@@ -372,31 +508,125 @@ export default function AdminHomePage() {
             onClick={() => router.push("/admin/batches")}
           />
         </Col>
-        <Col xs={24} sm={8}>
-          <StatCard
-            tone="violet"
-            icon={<TeamOutlined />}
-            label="Students"
-            value={students.length}
-            onClick={() => router.push("/admin/students")}
-          />
+        <Col xs={12} lg={6}>
+          <Badge
+            count={pending}
+            offset={[-14, 14]}
+            title={`${pending} pending request${pending === 1 ? "" : "s"}`}
+            style={{ boxShadow: "none" }}
+            rootClassName="adm-badge-block"
+          >
+            <StatCard
+              tone="violet"
+              icon={<TeamOutlined />}
+              label="Students"
+              value={approved}
+              onClick={() => router.push("/admin/students")}
+            />
+          </Badge>
         </Col>
-        <Col xs={24} sm={8}>
+        <Col xs={12} lg={6}>
           <StatCard
             tone="emerald"
             icon={<FileTextOutlined />}
-            label="Published tests"
+            label="Tests published"
             value={publishedCount}
             suffix={`/ ${tests.length}`}
             onClick={() => router.push("/admin/quizzes")}
           />
         </Col>
+        <Col xs={12} lg={6}>
+          <StatCard
+            tone="amber"
+            icon={<SolutionOutlined />}
+            label="Homework"
+            value={homework.length}
+            onClick={() => router.push("/admin/homework")}
+          />
+        </Col>
       </Row>
 
-      <Row gutter={[16, 16]} style={{ marginTop: 8 }}>
+      {/* Needs attention */}
+      <Card
+        title="Needs attention"
+        style={{ marginTop: 16 }}
+        styles={{ body: { padding: todos.length ? 8 : 24 } }}
+      >
+        {todos.length === 0 ? (
+          <Flex align="center" gap={12}>
+            <SmileOutlined style={{ fontSize: 24, color: token.colorSuccess }} />
+            <div>
+              <Text strong>All caught up</Text>
+              <Text type="secondary" style={{ display: "block" }}>
+                No requests, drafts or deadlines are waiting on you.
+              </Text>
+            </div>
+          </Flex>
+        ) : (
+          todos.map((t, i) => (
+            <RecentRow
+              key={t.key}
+              tone={t.tone}
+              icon={t.icon}
+              title={t.title}
+              subtitle={<span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{t.hint}</span>}
+              right={null}
+              last={i === todos.length - 1}
+              onClick={() => router.push(t.href)}
+            />
+          ))
+        )}
+      </Card>
+
+      <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col xs={24} xl={12}>
           <Card
-            title="Recent batches"
+            title="Upcoming tests"
+            styles={{ body: { padding: upcoming.length === 0 ? 24 : 8 } }}
+            extra={
+              <Button type="link" onClick={() => router.push("/admin/quizzes")}>
+                All tests
+              </Button>
+            }
+          >
+            {upcoming.length === 0 ? (
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Nothing scheduled ahead.">
+                <Button type="primary" icon={<PlusOutlined />} onClick={() => router.push("/admin/quizzes/new")}>
+                  Schedule a test
+                </Button>
+              </Empty>
+            ) : (
+              upcoming.map((t, i, arr) => {
+                const meta = TEST_STATUS[t.status];
+                return (
+                  <RecentRow
+                    key={t.id}
+                    tone={meta.tone}
+                    icon={<FileTextOutlined />}
+                    title={t.title}
+                    last={i === arr.length - 1}
+                    onClick={() => router.push(`/admin/quizzes/${t.id}`)}
+                    subtitle={
+                      <>
+                        <CalendarOutlined style={{ fontSize: 12 }} />
+                        <span style={{ whiteSpace: "nowrap" }}>{fmtDateTime(t.scheduled_at)}</span>
+                        <span style={{ opacity: 0.5 }}>·</span>
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {t.batch_name ?? "Unassigned"}
+                        </span>
+                      </>
+                    }
+                    right={<StatusPill meta={meta} />}
+                  />
+                );
+              })
+            )}
+          </Card>
+        </Col>
+
+        <Col xs={24} xl={12}>
+          <Card
+            title="Batches"
             styles={{ body: { padding: batches.length === 0 ? 24 : 8 } }}
             extra={
               <Button type="link" onClick={() => router.push("/admin/batches")}>
@@ -405,10 +635,11 @@ export default function AdminHomePage() {
             }
           >
             {batches.length === 0 ? (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description="No batches yet."
-              />
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No batches yet.">
+                <Button type="primary" icon={<PlusOutlined />} onClick={() => router.push("/admin/batches/new")}>
+                  Create a batch
+                </Button>
+              </Empty>
             ) : (
               batches.slice(0, 5).map((b, i, arr) => {
                 const timing = formatBatchTiming(b.start_time, b.end_time);
@@ -422,14 +653,8 @@ export default function AdminHomePage() {
                     onClick={() => router.push(`/admin/batches/${b.id}`)}
                     subtitle={
                       <>
-                        <CalendarOutlined style={{ fontSize: 12 }} />
-                        <span
-                          style={{
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
+                        <ClockCircleOutlined style={{ fontSize: 12 }} />
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                           {timing ?? "No schedule set"}
                         </span>
                       </>
@@ -446,56 +671,6 @@ export default function AdminHomePage() {
                         </Text>
                       </Space>
                     }
-                  />
-                );
-              })
-            )}
-          </Card>
-        </Col>
-
-        <Col xs={24} xl={12}>
-          <Card
-            title="Recent tests"
-            styles={{ body: { padding: tests.length === 0 ? 24 : 8 } }}
-            extra={
-              <Button type="link" onClick={() => router.push("/admin/quizzes")}>
-                View all
-              </Button>
-            }
-          >
-            {tests.length === 0 ? (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description="No tests yet."
-              />
-            ) : (
-              tests.slice(0, 5).map((t, i, arr) => {
-                const meta = TEST_STATUS[t.status];
-                return (
-                  <RecentRow
-                    key={t.id}
-                    tone={meta.tone}
-                    icon={<FileTextOutlined />}
-                    title={t.title}
-                    last={i === arr.length - 1}
-                    onClick={() => router.push(`/admin/quizzes/${t.id}`)}
-                    subtitle={
-                      <>
-                        <span
-                          style={{
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          {t.batch_name ?? "Unassigned"}
-                        </span>
-                        <span style={{ opacity: 0.5 }}>·</span>
-                        <ClockCircleOutlined style={{ fontSize: 12 }} />
-                        <span style={{ whiteSpace: "nowrap" }}>{fmt(t.created_at)}</span>
-                      </>
-                    }
-                    right={<StatusPill meta={meta} />}
                   />
                 );
               })

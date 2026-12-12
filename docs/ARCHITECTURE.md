@@ -80,8 +80,8 @@ only access-control layer**. Consequences every handler must honour:
 |---|---|---|---|
 | `/` | — public **marketing** page, always light theme (hero with photo collage, exams strip, why-us, Meet Neeraj Sir, results poster, courses, photo gallery, CTA, contact footer with call + map links; Enroll + Student login only, a small Staff link in the footer; authed users redirected to their home) | public | done (Tailwind) |
 | `/login` (chooser), `/login/student`, `/login/teacher`, `/signup` | — | public | done (Tailwind) |
-| `/admin` | `(protected)` | teacher | done (antd) — live dashboard (counts + recent) |
-| `/admin/batches`, `/admin/batches/new` | `(protected)` | teacher | done (Tailwind) — list w/ counts |
+| `/admin` | `(protected)` | teacher | done (antd) — live dashboard: quick actions, counts, needs-attention, upcoming tests, recent batches (F9, F22) |
+| `/admin/batches`, `/admin/batches/new` | `(protected)` | teacher | done (antd) — searchable list w/ counts; create form shared with edit (F22) |
 | `/admin/batches/[id]` | `(protected)` | teacher | done (antd) — detail: students + tests + enroll |
 | `/admin/batches/[id]/edit` | `(protected)` | teacher | done (antd) — edit form |
 | `/admin/quizzes`, `/admin/quizzes/new` | `(protected)` | teacher | done (antd) — **batch-first**: batch grid (test counts) → a batch's tests → detail; AI + manual wizard |

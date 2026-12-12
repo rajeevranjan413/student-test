@@ -1123,3 +1123,25 @@ edit their profile — the admin does" (the admin keeps full edit rights too).
   the expected behaviour when a password is reset for safety. Additive field; old users
   (missing) are unaffected.
 - Students still can't touch role, approval status, active flag or batches.
+
+## D42 — Admin UX refresh: global search over the batch-first drill, remembered drill path (F22) — DONE
+
+**Context (maintainer request, 2026-12-13):** "improve UI/UX for admin pages". The
+batch-first drill (D29) keeps content organised, but finding one test meant
+remembering its batch, opening a test and pressing Back dropped you on the batch grid,
+"Create" inside a batch didn't preselect it, and the dashboard showed counts but not
+what needed doing.
+
+**Decisions:**
+- **Keep batch-first as the default, add an "All" view** (search + status filter) on
+  Tests and Homework rather than replacing the drill — both are cheap client-side
+  filters over lists the page already loads.
+- **Persist the drill path in `sessionStorage`** (per tab, cleared with it), restored
+  only after data loads and only when the batch/subject still exists. This keeps D29's
+  reason for not using the URL (no `useSearchParams` Suspense boundary, no touching
+  `history.state`) while fixing Back. Restoring from the async load (not a lazy
+  initializer) avoids an SSR hydration mismatch.
+- **Dashboard "Needs attention" is derived from existing list endpoints** (`/api/students`,
+  `/api/tests`, `/api/homework`) — no aggregate endpoint, no duplicated rules.
+- **Last Tailwind admin form (New batch) moves to antd**, sharing one `BatchForm` with
+  Edit, per the "new admin screens use antd; don't mix systems" rule.

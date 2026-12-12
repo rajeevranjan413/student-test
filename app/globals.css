@@ -815,6 +815,41 @@
   }
 }
 
+/* 5e. Admin kit (F22). */
+
+/* Dashboard quick-action tile. */
+.adm-quick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 14px;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+.adm-quick:hover {
+  border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
+  box-shadow: 0 12px 28px -20px rgba(16, 24, 40, 0.45);
+  transform: translateY(-1px);
+}
+.adm-quick:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 35%, transparent);
+}
+
+/* Let an antd Badge wrap a full-width card (counts badge on a stat card). */
+.adm-badge-block {
+  display: block;
+}
+
 /* 6. Mobile calendar / date-time popups (Ant Design DatePicker).
       The picker dropdown is portal-rendered at <body>, so it can't be styled
       per-page. On phones the date + time panel is wider than the screen and gets

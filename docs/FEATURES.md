@@ -38,6 +38,7 @@ Feature index:
 | F19 | Student registration: email OTP + admin approval (no batch codes) | ✅ |
 | F20 | Student panel UX refresh (home up-next, focused test player, filters, profile) | ✅ |
 | F21 | Student self-service profile (picture, name, phone, email, password) | ✅ |
+| F22 | Admin panel UX refresh (dashboard to-dos, search across batches, remembered drill-downs) | ✅ |
 
 ---
 
@@ -1323,7 +1324,60 @@ claims), `app/api/students/[id]/route.ts` (sets `password_changed_at`),
 
 ---
 
+## F22 — Admin panel UX refresh  ✅
+
+**Goal:** make the teacher's daily loop faster: the dashboard says what needs doing,
+any test/homework can be found without remembering its batch, Back from a detail page
+returns to where you were, and every list loads with skeletons and works in dark mode.
+Presentational only — no API or schema change. Rationale in `DECISIONS.md D42`.
+
+**UI (antd):**
+- **Shared admin kit** `components/admin/ui.tsx`: `AdminPageHeader` (gradient icon
+  tile + title + subtitle + actions — replaces five copies of the same markup),
+  `CardGridSkeleton`, `TestStatusTag` / `HomeworkStatusTag` (one label + colour per
+  status everywhere), and `adminTile(from, to)` for theme-safe gradient icon tiles.
+- **Dashboard (`/admin`)** — time-of-day greeting; **quick actions** (New test, New
+  homework, Add notes, New batch); stat cards (Batches, Students with a pending-requests
+  badge, Tests published / total, Homework); a **Needs attention** list (pending student
+  requests → Students › Requests, draft tests, tests open now, homework due in the next
+  7 days) with an all-clear state; **Upcoming tests** (next scheduled, soonest first) and
+  **Recent batches**. Skeleton while loading; each API failure degrades to empty.
+- **Tests (`/admin/quizzes`) & Homework (`/admin/homework`)** — a **By batch / All**
+  switch. *All* lists every item across batches with a **search** (title or batch) and a
+  **status filter** (tests: All / Published / Draft / Closed; homework: All / Published /
+  Draft, plus MCQ / File type), each card showing its batch. Inside a batch the same
+  search applies. **Create** inside a batch now opens the wizard with that batch
+  preselected (`?batch=`, the wizards already read it — the tests list didn't pass it).
+  Homework icon tiles use gradient tiles that read in dark mode.
+- **Drill-downs remember their place:** `useDrillStack` takes an optional storage key;
+  Tests, Homework and Study Material persist the drill path in `sessionStorage` and
+  restore it after data loads (only if the batch/subject still exists), so Back from a
+  test/homework detail lands in the same batch. Students keeps its own tab logic.
+- **Batches** — search box (name / exam level / timing), skeleton grid; **New batch**
+  rebuilt in antd with the same shared `BatchForm` as Edit (name, timings, exam level,
+  description) — the last Tailwind admin form.
+- `BatchPicker` shows a skeleton grid while loading.
+
+**Rules:** no new endpoint, no schema change; every guard stays in the APIs.
+`sessionStorage` holds only navigation (ids + names), never data.
+
+**Acceptance:**
+- [x] Dashboard shows quick actions, counts, needs-attention items and upcoming tests.
+- [x] Tests and homework can be searched/filtered across all batches.
+- [x] Create inside a batch preselects that batch.
+- [x] Back from a test/homework detail returns to the same batch view.
+- [x] New batch uses the antd form shared with Edit; batches are searchable.
+- [x] `tsc --noEmit`, eslint (changed files), `next build` pass.
+
+**Code:** `components/admin/ui.tsx`, `components/admin/BatchForm.tsx`,
+`components/admin/useDrillStack.ts`, `components/admin/BatchPicker.tsx`,
+`app/(protected)/admin/page.tsx`, `admin/quizzes/page.tsx`, `admin/homework/page.tsx`,
+`admin/study-material/page.tsx`, `admin/batches/page.tsx`, `admin/batches/new/page.tsx`,
+`admin/batches/[id]/edit/page.tsx`, `app/globals.css`.
+
+---
+
 ## Build order (remaining)
 
 Seed data + full verification pass.
-(F2/F3/F4/F5/F6/F7/F8/F9/F10/F12/F13/F14/F16–F21 done; F15 in progress.)
+(F2/F3/F4/F5/F6/F7/F8/F9/F10/F12/F13/F14/F16–F22 done; F15 in progress.)

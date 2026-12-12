@@ -1,20 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button, Card, Empty, Spin, Typography } from "antd";
+import { Button, Card, Empty, Flex, Input, Typography } from "antd";
 import {
   BookOutlined,
   ClockCircleOutlined,
   FileTextOutlined,
   PlusOutlined,
   RightOutlined,
+  SearchOutlined,
   TeamOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@/components/layout/PageContainer";
+import { AdminPageHeader, CardGridSkeleton, adminTile } from "@/components/admin/ui";
 import { formatBatchTiming } from "@/utils/batch";
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 type Batch = {
   id: string;
@@ -29,15 +31,7 @@ type Batch = {
 const ACCENT_FROM = "#3b82f6";
 const ACCENT_TO = "#1d4ed8";
 
-function StatPill({
-  icon,
-  label,
-  tinted,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  tinted?: boolean;
-}) {
+function StatPill({ icon, label, tinted }: { icon: React.ReactNode; label: string; tinted?: boolean }) {
   return (
     <span
       style={{
@@ -48,8 +42,8 @@ function StatPill({
         borderRadius: 999,
         fontSize: 12.5,
         fontWeight: 600,
-        color: tinted ? ACCENT_TO : "rgba(100,116,139,0.95)",
-        background: tinted ? `${ACCENT_TO}1a` : "rgba(148,163,184,0.14)",
+        color: tinted ? ACCENT_FROM : "var(--muted-foreground)",
+        background: tinted ? `${ACCENT_FROM}1f` : "var(--muted)",
       }}
     >
       {icon}
@@ -58,72 +52,80 @@ function StatPill({
   );
 }
 
+/** Batches (F2 / F22): searchable card grid with student + test counts. */
 export default function BatchesPage() {
   const router = useRouter();
   const [batches, setBatches] = useState<Batch[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     (async () => {
       try {
         const res = await fetch("/api/batches");
         if (res.ok) setBatches(await res.json());
+        else setError((await res.json().catch(() => ({}))).error ?? "Failed to load batches.");
+      } catch {
+        setError("Failed to load batches. Check your connection.");
       } finally {
         setLoading(false);
       }
     })();
   }, []);
 
+  const q = query.trim().toLowerCase();
+  const visible = useMemo(
+    () =>
+      q
+        ? batches.filter((b) =>
+            [b.name, b.exam_level ?? "", formatBatchTiming(b.start_time, b.end_time) ?? ""]
+              .join(" ")
+              .toLowerCase()
+              .includes(q)
+          )
+        : batches,
+    [batches, q]
+  );
+  const totalStudents = batches.reduce((n, b) => n + (b.student_count ?? 0), 0);
+
   return (
     <PageContainer>
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: 12,
-          flexWrap: "wrap",
-          marginBottom: 24,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 48,
-              height: 48,
-              flexShrink: 0,
-              borderRadius: 14,
-              fontSize: 22,
-              color: "#fff",
-              background: `linear-gradient(135deg, ${ACCENT_FROM} 0%, ${ACCENT_TO} 100%)`,
-              boxShadow: `0 10px 22px -10px ${ACCENT_TO}`,
-            }}
-          >
-            <BookOutlined />
-          </span>
-          <div>
-            <Title level={3} style={{ margin: 0 }}>
-              Batches
-            </Title>
-            <Text type="secondary">Organize your students into batches</Text>
-          </div>
-        </div>
-        <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          onClick={() => router.push("/admin/batches/new")}
-        >
-          Create Batch
-        </Button>
-      </div>
+      <AdminPageHeader
+        icon={<BookOutlined />}
+        title="Batches"
+        subtitle={
+          loading
+            ? "Organize your students into batches"
+            : `${batches.length} batch${batches.length === 1 ? "" : "es"} · ${totalStudents} enrollment${totalStudents === 1 ? "" : "s"}`
+        }
+        from={ACCENT_FROM}
+        to={ACCENT_TO}
+        actions={
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => router.push("/admin/batches/new")}>
+            New batch
+          </Button>
+        }
+      />
+
+      {batches.length > 4 && (
+        <Input
+          allowClear
+          size="large"
+          prefix={<SearchOutlined />}
+          placeholder="Search by name, course or timing"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          style={{ marginBottom: 16, maxWidth: 420 }}
+        />
+      )}
 
       {loading ? (
-        <div style={{ display: "flex", justifyContent: "center", padding: 48 }}>
-          <Spin />
-        </div>
+        <CardGridSkeleton count={6} />
+      ) : error ? (
+        <Card>
+          <Empty description={error} />
+        </Card>
       ) : batches.length === 0 ? (
         <Card>
           <Empty description="You haven't created any batches yet.">
@@ -132,15 +134,19 @@ export default function BatchesPage() {
             </Button>
           </Empty>
         </Card>
+      ) : visible.length === 0 ? (
+        <Card>
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`No batch matches "${query}".`} />
+        </Card>
       ) : (
         <div
           style={{
             display: "grid",
             gap: 16,
-            gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 280px), 1fr))",
           }}
         >
-          {batches.map((b) => {
+          {visible.map((b) => {
             const timing = formatBatchTiming(b.start_time, b.end_time);
             return (
               <Card
@@ -151,22 +157,8 @@ export default function BatchesPage() {
                 style={{ borderRadius: 16 }}
                 onClick={() => router.push(`/admin/batches/${b.id}`)}
               >
-                <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                  <span
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      width: 46,
-                      height: 46,
-                      flexShrink: 0,
-                      borderRadius: 13,
-                      fontSize: 21,
-                      color: "#fff",
-                      background: `linear-gradient(135deg, ${ACCENT_FROM} 0%, ${ACCENT_TO} 100%)`,
-                      boxShadow: `0 10px 22px -12px ${ACCENT_TO}`,
-                    }}
-                  >
+                <Flex align="center" gap={14}>
+                  <span style={adminTile(ACCENT_FROM, ACCENT_TO)}>
                     <BookOutlined />
                   </span>
                   <div style={{ minWidth: 0, flex: 1 }}>
@@ -178,41 +170,26 @@ export default function BatchesPage() {
                       {timing ?? "No timing set"}
                     </Text>
                   </div>
-                  <RightOutlined
-                    style={{ color: "rgba(148,163,184,0.9)", fontSize: 13 }}
-                  />
-                </div>
+                  <RightOutlined style={{ color: "var(--muted-foreground)", fontSize: 13 }} />
+                </Flex>
 
                 {b.exam_level ? (
-                  <div style={{ marginTop: 12 }}>
-                    <Text type="secondary" style={{ fontSize: 12.5 }}>
-                      {b.exam_level}
-                    </Text>
-                  </div>
+                  <Text type="secondary" style={{ display: "block", marginTop: 10, fontSize: 12.5 }}>
+                    {b.exam_level}
+                  </Text>
                 ) : null}
 
-                <div
-                  style={{
-                    marginTop: 14,
-                    display: "flex",
-                    flexWrap: "wrap",
-                    gap: 8,
-                  }}
-                >
+                <Flex wrap gap={8} style={{ marginTop: 14 }}>
                   <StatPill
                     tinted
                     icon={<TeamOutlined />}
-                    label={`${b.student_count ?? 0} student${
-                      (b.student_count ?? 0) === 1 ? "" : "s"
-                    }`}
+                    label={`${b.student_count ?? 0} student${(b.student_count ?? 0) === 1 ? "" : "s"}`}
                   />
                   <StatPill
                     icon={<FileTextOutlined />}
-                    label={`${b.test_count ?? 0} test${
-                      (b.test_count ?? 0) === 1 ? "" : "s"
-                    }`}
+                    label={`${b.test_count ?? 0} test${(b.test_count ?? 0) === 1 ? "" : "s"}`}
                   />
-                </div>
+                </Flex>
               </Card>
             );
           })}
