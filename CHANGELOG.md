@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 2026-12-13 — Smarter AI question generation (exam-aware, printed-MCQ copying)
+
+- "Make questions from a photo" now asks **What's in the photo?**
+  - **Notes / a topic** — pick the **exam** (Railway Group D, NTPC, SSC GD, SSC CGL/CHSL,
+    Bank, BSSC, Bihar Police, Bihar Daroga/SI, Defence, UP/Jharkhand Police or General),
+    **difficulty** (Easy / Mixed / Exam-hard), **language** (English / हिंदी / as in photo),
+    count and focus. Questions follow that exam's pattern.
+  - **Printed MCQs** — the AI copies every question exactly (up to 30), uses the answer
+    marked in the photo or solves it, and tags AI-solved answers **Check answer**.
+- Much stricter prompts (one clear answer, plausible distractors, no "all of the above",
+  computed numeric options, short explanations), JSON-mode output, per-mode temperature,
+  and already-added questions are sent so new ones don't repeat.
+- New `utils/examProfiles.ts`; `/api/generate` accepts `mode`, `exam`, `difficulty`,
+  `language`, `avoid` (all optional) and returns `answerFromImage` in copy mode.
+
 ## 2026-12-13 — Proper photo placeholder for AI questions
 
 - The photo area in "Make questions from a photo" is now a dashed placeholder with a

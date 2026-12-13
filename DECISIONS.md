@@ -1286,3 +1286,24 @@ offer opening the camera directly as well as uploading from the device.
   and adds a `beforeunload` warning while anything is unsaved.
 - Banners can be reordered (slide order is what students see), matching the gallery.
 
+## D51 — AI generation: concept vs printed-MCQ modes, exam profiles, stricter prompts — DONE
+
+**Context (maintainer request, 2026-12-13):** a photo can be a concept (then the exam
+level must be specified so questions fit that exam) or a picture of ready MCQs.
+
+**Decisions:**
+- **Two modes, chosen by the teacher** (not guessed by the model): `concept` writes new
+  questions; `extract` transcribes existing ones. Guessing would sometimes rewrite a real
+  paper or invent questions from a question paper.
+- **Exam profiles** live in `utils/examProfiles.ts` (shared by UI + API): id, label and a
+  short pattern description (level, topics, style) injected into the prompt. Unknown ids
+  fall back to "General competitive exam". Labels stay editable in one place.
+- **Language option** (English / Hindi / as in the photo) because the target exams are
+  bilingual and many students prefer Hindi.
+- **Extraction reports provenance** (`answerFromImage`) so the review UI can ask the
+  teacher to double-check AI-solved answers.
+- **JSON mode + temperature per mode** for fewer malformed responses and faithful
+  transcription; the defensive parser/validator stays as the safety net.
+- **`avoid` list** of already-added questions to reduce duplicates across rounds.
+- API changes are additive; old clients (no `mode`) get concept mode as before.
+

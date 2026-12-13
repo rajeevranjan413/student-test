@@ -11,6 +11,8 @@ import {
   Input,
   InputNumber,
   Progress,
+  Segmented,
+  Select,
   Space,
   Tag,
   Typography,
@@ -23,10 +25,19 @@ import {
   EditOutlined,
   FormOutlined,
   CloseOutlined,
+  FileSearchOutlined,
   PlusOutlined,
+  ReadOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
 import { DIFFICULTY_COLORS } from "@/utils/constants";
+import {
+  DEFAULT_EXAM_ID,
+  EXAM_PROFILES,
+  type GenDifficulty,
+  type GenLanguage,
+  type GenMode,
+} from "@/utils/examProfiles";
 import { QuestionEditorModal, OPTION_KEYS } from "@/components/admin/QuestionEditorModal";
 import { QuestionContent } from "@/components/QuestionContent";
 import { CameraCapture } from "@/components/admin/CameraCapture";
@@ -42,6 +53,8 @@ export type BuilderQuestion = {
   correctOptionKey: string;
   explanation?: string;
   difficulty?: string;
+  /** From photo extraction (D51): was the answer marked in the photo? Client-only hint. */
+  answerFromImage?: boolean;
 };
 
 let counter = 0;
@@ -83,6 +96,11 @@ export function QuestionBuilder({
     Math.max(1, Math.min(20, (target ?? 5) - ready.length || 5))
   );
   const [focus, setFocus] = useState("");
+  // What the photo holds + how to pitch the questions (D51).
+  const [mode, setMode] = useState<GenMode>("concept");
+  const [exam, setExam] = useState(DEFAULT_EXAM_ID);
+  const [level, setLevel] = useState<GenDifficulty>("mixed");
+  const [language, setLanguage] = useState<GenLanguage>("en");
   const [generating, setGenerating] = useState(false);
   const [editing, setEditing] = useState<{ q: BuilderQuestion; from: "new" | "pending" | "ready" } | null>(null);
   const reviewRef = useRef<HTMLDivElement>(null);
@@ -127,8 +145,18 @@ export function QuestionBuilder({
     try {
       const fd = new FormData();
       files.forEach((f) => fd.append("images", (f.originFileObj ?? f) as File));
-      fd.append("count", String(count));
+      fd.append("mode", mode);
       fd.append("extraPrompt", focus);
+      fd.append("language", mode === "extract" ? "as_photo" : language);
+      if (mode === "concept") {
+        fd.append("count", String(count));
+        fd.append("exam", exam);
+        fd.append("difficulty", level);
+        // Don't repeat what's already in this test/homework.
+        fd.append("avoid", JSON.stringify([...ready, ...pending].map((q) => q.text).slice(-40)));
+      } else {
+        fd.append("count", "30");
+      }
       const res = await fetch("/api/generate", { method: "POST", body: fd });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Couldn't make questions. Please try again.");
@@ -217,6 +245,46 @@ export function QuestionBuilder({
 
       {showAi && (
         <Card style={{ marginTop: 12 }} styles={{ body: { padding: 16 } }}>
+          <Text strong style={{ display: "block", marginBottom: 8 }}>
+            What&apos;s in the photo?
+          </Text>
+          <div className="qb-mode">
+            {(
+              [
+                {
+                  value: "concept",
+                  icon: <ReadOutlined />,
+                  title: "Notes / a topic",
+                  hint: "AI writes new questions for your exam",
+                },
+                {
+                  value: "extract",
+                  icon: <FileSearchOutlined />,
+                  title: "Printed MCQs",
+                  hint: "AI copies the questions from the photo",
+                },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.value}
+                type="button"
+                className={`qb-mode-option tap${mode === m.value ? " is-active" : ""}`}
+                aria-pressed={mode === m.value}
+                onClick={() => setMode(m.value)}
+              >
+                <span className="qb-mode-icon">{m.icon}</span>
+                <span style={{ minWidth: 0 }}>
+                  <Text strong style={{ display: "block" }}>
+                    {m.title}
+                  </Text>
+                  <Text type="secondary" style={{ fontSize: 12.5 }}>
+                    {m.hint}
+                  </Text>
+                </span>
+              </button>
+            ))}
+          </div>
+          <div style={{ height: 16 }} />
           {/* Photo area: an empty-state placeholder, then a thumbnail grid with an
               "Add photo" tile. The whole area is also a drop zone on computers. */}
           <div
@@ -321,27 +389,87 @@ export function QuestionBuilder({
             onCapture={(file) => addPhotos([file])}
             onUploadInstead={() => fileInputRef.current?.click()}
           />
-          <Flex gap={12} wrap style={{ marginTop: 16 }}>
-            <div style={{ flex: "0 0 140px" }}>
-              <Text>How many questions?</Text>
-              <InputNumber
-                min={1}
-                max={20}
-                value={count}
-                onChange={(v) => setCount(v ?? 1)}
-                style={{ width: "100%", marginTop: 4 }}
-              />
+          {mode === "concept" ? (
+            <div className="qb-gen-grid">
+              <div className="qb-gen-wide">
+                <Text>Which exam is this for?</Text>
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  value={exam}
+                  onChange={setExam}
+                  options={EXAM_PROFILES.map((e) => ({ value: e.id, label: e.label }))}
+                  style={{ width: "100%", marginTop: 4 }}
+                />
+              </div>
+              <div>
+                <Text>Difficulty</Text>
+                <Segmented<GenDifficulty>
+                  block
+                  value={level}
+                  onChange={setLevel}
+                  options={[
+                    { value: "easy", label: "Easy" },
+                    { value: "mixed", label: "Mixed" },
+                    { value: "hard", label: "Exam-hard" },
+                  ]}
+                  style={{ marginTop: 4 }}
+                />
+              </div>
+              <div>
+                <Text>Language</Text>
+                <Segmented<GenLanguage>
+                  block
+                  value={language}
+                  onChange={setLanguage}
+                  options={[
+                    { value: "en", label: "English" },
+                    { value: "hi", label: "हिंदी" },
+                    { value: "as_photo", label: "As photo" },
+                  ]}
+                  style={{ marginTop: 4 }}
+                />
+              </div>
+              <div>
+                <Text>How many questions?</Text>
+                <InputNumber
+                  min={1}
+                  max={20}
+                  value={count}
+                  onChange={(v) => setCount(v ?? 1)}
+                  style={{ width: "100%", marginTop: 4 }}
+                />
+              </div>
+              <div className="qb-gen-wide">
+                <Text>Anything to focus on? (optional)</Text>
+                <Input
+                  value={focus}
+                  onChange={(e) => setFocus(e.target.value)}
+                  maxLength={300}
+                  placeholder="e.g. only Newton's third law, more numericals"
+                  style={{ marginTop: 4 }}
+                />
+              </div>
             </div>
-            <div style={{ flex: "1 1 220px" }}>
-              <Text>Anything to focus on? (optional)</Text>
+          ) : (
+            <div style={{ marginTop: 16 }}>
+              <Text type="secondary" style={{ display: "block" }}>
+                Every complete question in the photo is copied exactly as printed (up to 30). If the answer is
+                marked in the photo it&apos;s used; otherwise the AI works it out — those are tagged{" "}
+                <Tag color="orange" style={{ marginInlineEnd: 0 }}>
+                  Check answer
+                </Tag>{" "}
+                for you to verify.
+              </Text>
               <Input
                 value={focus}
                 onChange={(e) => setFocus(e.target.value)}
-                placeholder="e.g. only Newton's third law, make them tricky"
-                style={{ marginTop: 4 }}
+                maxLength={300}
+                placeholder="Optional note, e.g. only questions 1–10"
+                style={{ marginTop: 10 }}
               />
             </div>
-          </Flex>
+          )}
           <Button
             type="primary"
             block
@@ -351,7 +479,11 @@ export function QuestionBuilder({
             onClick={generate}
             style={{ marginTop: 16 }}
           >
-            {generating ? "Reading the photo…" : "Make questions"}
+            {generating
+              ? "Reading the photo…"
+              : mode === "extract"
+                ? "Copy questions from photo"
+                : "Make questions"}
           </Button>
         </Card>
       )}
@@ -472,7 +604,23 @@ function QuestionCard({
           {number != null && <Text strong>{number}. </Text>}
           <QuestionContent value={q.text} style={{ display: number != null ? "inline" : undefined, fontWeight: 600 }} />
         </div>
-        {q.difficulty && <Tag color={DIFFICULTY_COLORS[q.difficulty] ?? "default"}>{q.difficulty}</Tag>}
+        <Flex gap={4} wrap justify="flex-end">
+          {q.answerFromImage === false && (
+            <Tag color="orange" style={{ marginInlineEnd: 0 }} title="The AI worked this answer out — please verify">
+              Check answer
+            </Tag>
+          )}
+          {q.answerFromImage === true && (
+            <Tag color="green" style={{ marginInlineEnd: 0 }}>
+              Answer from photo
+            </Tag>
+          )}
+          {q.difficulty && (
+            <Tag color={DIFFICULTY_COLORS[q.difficulty] ?? "default"} style={{ marginInlineEnd: 0 }}>
+              {q.difficulty}
+            </Tag>
+          )}
+        </Flex>
       </Flex>
       <div style={{ display: "grid", gap: 4, margin: "10px 0" }}>
         {q.options.map((o) => {

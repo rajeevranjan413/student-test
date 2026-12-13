@@ -289,6 +289,27 @@ MCQ editor as the wizard).
 
 **Goal:** image(s) + count + extra prompt → validated structured MCQs.
 
+**Two photo modes + exam targeting (D51):** the builder first asks **"What's in the
+photo?"** —
+- **Notes / a topic** (`mode=concept`): the AI *writes new* questions from the concept,
+  pitched at the chosen **exam** (`exam`, one of `utils/examProfiles.ts` — Railway Group
+  D, RRB NTPC, SSC GD, SSC CGL/CHSL/MTS, Bank PO/Clerk, BSSC, Bihar Police Constable,
+  Bihar Daroga/SI, Defence/Agniveer, UP/Jharkhand Police, or General), a **difficulty**
+  (`easy` | `mixed` | `hard`), a **language** (`en` | `hi` | `as_photo`), a count (1–20)
+  and optional focus. Each exam profile (level, typical topics, question style) is put
+  into the prompt so questions follow that exam's pattern.
+- **Printed MCQs** (`mode=extract`): the AI *transcribes* every MCQ in the photo exactly
+  (no new questions), maps options to A–D, uses an answer marked in the photo when there
+  is one, otherwise solves it, and returns `answerFromImage` per question. Up to 30.
+- Already-added question texts are sent as `avoid` (≤ 40) so new ones don't repeat.
+- Quality rules in the prompt: one unambiguous correct answer; plausible same-type
+  distractors; no "all/none of the above"; factually correct; numeric options computed;
+  1–2 line explanation; for concept mode, stay grounded in the photo's content.
+- The model is asked for JSON directly (`responseMimeType: application/json`);
+  temperature 0.1 for extraction, 0.6 for writing.
+- Review list: AI-solved extracted questions get a **"Check answer"** tag; answers read
+  from the photo get **"Answer from photo"**.
+
 **Rules:** teacher-only; `multipart/form-data`; model `gemini-2.0-flash`
 (`GEMINI_MODEL` override); strict-JSON prompt; defensive parse (strip fences,
 require 4 options + valid key), drop malformed, 502 on unreadable/empty for retry;
