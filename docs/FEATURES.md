@@ -1472,6 +1472,12 @@ already sees; cells starting with `= + - @` are prefixed with `'` (no formula in
 - [x] Back from a student detail returns to the same tab/batch.
 - [x] `tsc --noEmit`, eslint (changed files), `next build` pass.
 
+**Multi-batch students (follow-up):** batch lists use one `BatchTags` component
+(`components/admin/students.tsx`) — the first 2 batches as tags, then a **+N** chip whose
+popover lists every batch (requests show up to 4 before collapsing). Inside a batch
+(Batch-wise) the current batch is omitted and the rest read **"Also in: …"**. The student
+detail header adds a **"N batches"** chip when a student is in more than one.
+
 **Code:** `app/(protected)/admin/students/page.tsx`, `components/admin/ui.tsx`
 (`fromNow`, `initials`), `app/globals.css`.
 

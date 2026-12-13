@@ -18,6 +18,7 @@ import {
   Segmented,
   Skeleton,
   Table,
+  Tag,
   Typography,
   theme,
 } from "antd";
@@ -30,6 +31,7 @@ import {
   MoreOutlined,
   ReloadOutlined,
   RightOutlined,
+  TeamOutlined,
 } from "@ant-design/icons";
 import { SetPasswordModal, StudentEditModal } from "@/components/admin/StudentEditModal";
 import {
@@ -301,7 +303,16 @@ export default function StudentDetailPage({ params }: { params: Promise<{ id: st
         to="#7c3aed"
         media={<StudentAvatar student={student} size={isDesktop ? 76 : 60} />}
         title={student.full_name ?? "Student"}
-        tags={<StudentStatusTags student={student} />}
+        tags={
+          <>
+            <StudentStatusTags student={student} />
+            {batches.length > 1 && (
+              <Tag icon={<TeamOutlined />} color="purple" style={{ marginInlineEnd: 0 }}>
+                {batches.length} batches
+              </Tag>
+            )}
+          </>
+        }
         meta={
           <>
             {pending ? "Requested" : "Joined"} {fromNow(student.created_at, now)} · last test{" "}

@@ -18,7 +18,6 @@ import {
   Skeleton,
   Space,
   Table,
-  Tag,
   Tooltip,
   Typography,
 } from "antd";
@@ -41,6 +40,7 @@ import { DrillHeader } from "@/components/admin/DrillHeader";
 import { useDrillStack } from "@/components/admin/useDrillStack";
 import { AdminPageHeader, CardGridSkeleton, fromNow } from "@/components/admin/ui";
 import {
+  BatchTags,
   ContactButtons,
   StudentAvatar,
   StudentStatusTags,
@@ -371,17 +371,7 @@ export default function StudentsPage() {
       title: "Batches",
       key: "batches",
       render: (_, r) =>
-        r.batches.length === 0 ? (
-          <Text type="secondary">None</Text>
-        ) : (
-          <Space size={[4, 4]} wrap>
-            {r.batches.map((b) => (
-              <Tag key={b.id} style={{ marginInlineEnd: 0 }}>
-                {b.name ?? "—"}
-              </Tag>
-            ))}
-          </Space>
-        ),
+        <BatchTags batches={r.batches} exclude={tab === "batches" && current.mode === "batch" ? current.batchId : undefined} />,
     },
     {
       title: "Status",
@@ -433,17 +423,7 @@ export default function StudentsPage() {
       title: "Requested batches",
       key: "batches",
       render: (_, r) =>
-        r.batches.length === 0 ? (
-          <Text type="secondary">—</Text>
-        ) : (
-          <Space size={[4, 4]} wrap>
-            {r.batches.map((b) => (
-              <Tag key={b.id} color="purple" style={{ marginInlineEnd: 0 }}>
-                {b.name ?? "—"}
-              </Tag>
-            ))}
-          </Space>
-        ),
+        <BatchTags batches={r.batches} color="purple" max={4} empty="—" />,
     },
     {
       title: "Requested",
@@ -501,13 +481,9 @@ export default function StudentsPage() {
             {actionsMenu(r)}
           </Flex>
           {r.batches.length > 0 && (
-            <Space size={[4, 4]} wrap style={{ marginTop: 10 }}>
-              {r.batches.map((b) => (
-                <Tag key={b.id} style={{ marginInlineEnd: 0 }}>
-                  {b.name ?? "—"}
-                </Tag>
-              ))}
-            </Space>
+            <div style={{ marginTop: 10 }}>
+              <BatchTags batches={r.batches} exclude={tab === "batches" && current.mode === "batch" ? current.batchId : undefined} empty={null} />
+            </div>
           )}
           <div style={{ marginTop: 10 }}>
             <ContactButtons phone={r.phone} email={r.email} />
@@ -538,13 +514,9 @@ export default function StudentsPage() {
             </div>
           </Flex>
           {r.batches.length > 0 && (
-            <Space size={[4, 4]} wrap style={{ marginTop: 12 }}>
-              {r.batches.map((b) => (
-                <Tag key={b.id} color="purple" style={{ marginInlineEnd: 0 }}>
-                  {b.name ?? "—"}
-                </Tag>
-              ))}
-            </Space>
+            <div style={{ marginTop: 12 }}>
+              <BatchTags batches={r.batches} color="purple" max={4} />
+            </div>
           )}
           <Text type="secondary" style={{ display: "block", marginTop: 8, fontSize: 12 }}>
             Requested {fromNow(r.created_at, now)}

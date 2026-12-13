@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { App, Avatar, Button, Flex, Tag } from "antd";
+import { App, Avatar, Button, Flex, Popover, Tag, Typography } from "antd";
 import type { MenuProps } from "antd";
 import {
   CheckCircleFilled,
@@ -258,4 +258,65 @@ export function useStudentActions({
   );
 
   return { busyId, approve, setActive, confirmRemove, runMenu };
+}
+
+/**
+ * A student's batches as compact tags (multi-batch follow-up): the first `max` batches,
+ * then a "+N" chip whose popover lists them all. With `exclude` (the batch being
+ * viewed) that batch is dropped and the rest read "Also in: …". Clicks don't bubble,
+ * so it can sit inside a clickable row/card.
+ */
+export function BatchTags({
+  batches,
+  max = 2,
+  color,
+  exclude,
+  empty = "None",
+}: {
+  batches: { id: string; name: string | null }[];
+  max?: number;
+  color?: string;
+  exclude?: string;
+  empty?: string | null;
+}) {
+  const list = exclude ? batches.filter((b) => b.id !== exclude) : batches;
+  if (list.length === 0)
+    return exclude || !empty ? null : (
+      <Typography.Text type="secondary">{empty}</Typography.Text>
+    );
+  const shown = list.slice(0, max);
+  const rest = list.slice(max);
+  return (
+    <Flex gap={4} wrap align="center" onClick={(e) => e.stopPropagation()}>
+      {exclude && (
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          Also in:
+        </Typography.Text>
+      )}
+      {shown.map((b) => (
+        <Tag key={b.id} color={color} style={{ marginInlineEnd: 0, maxWidth: 160 }}>
+          <span style={{ display: "inline-block", maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "bottom" }}>
+            {b.name ?? "—"}
+          </span>
+        </Tag>
+      ))}
+      {rest.length > 0 && (
+        <Popover
+          trigger={["hover", "click"]}
+          title={`${list.length} batches`}
+          content={
+            <Flex vertical gap={4} style={{ maxWidth: 260 }}>
+              {list.map((b) => (
+                <Typography.Text key={b.id}>{b.name ?? "—"}</Typography.Text>
+              ))}
+            </Flex>
+          }
+        >
+          <Tag style={{ marginInlineEnd: 0, cursor: "pointer" }} color={color}>
+            +{rest.length} more
+          </Tag>
+        </Popover>
+      )}
+    </Flex>
+  );
 }

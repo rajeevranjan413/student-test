@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 2026-12-13 — Tidy display for students in several batches (admin)
+
+- Student lists, phone cards and registration requests show a student's batches as
+  compact tags: the first two (four for requests), then **+N more** — hover/tap it to
+  see every batch. Long batch names are trimmed.
+- Inside a batch (Students › Batch-wise) the current batch is left out and the others
+  read **"Also in: …"**.
+- The student detail header shows a **"N batches"** chip for multi-batch students.
+
 ## 2026-12-13 — Tests & Homework open on the full list
 
 - `/admin/quizzes` and `/admin/homework` now open on **All** (every test / homework,
