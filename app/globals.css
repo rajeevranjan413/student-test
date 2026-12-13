@@ -914,16 +914,27 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 35%, transparent);
 }
 
-/* AI question photos (D49): Take photo / Upload buttons + desktop-only drop zone. */
-.qb-photo-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+/* AI question photos (D49): photo-source popup options + desktop-only drop zone. */
+.src-option {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 72px;
+  padding: 12px 14px;
+  font: inherit;
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
-@media (max-width: 380px) {
-  .qb-photo-actions {
-    grid-template-columns: 1fr;
-  }
+.src-option:hover,
+.src-option:focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+  background: color-mix(in srgb, var(--primary) 5%, var(--card));
 }
 @media (pointer: coarse) {
   .qb-drop {

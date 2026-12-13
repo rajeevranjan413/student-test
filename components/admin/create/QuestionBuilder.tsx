@@ -24,13 +24,13 @@ import {
   EditOutlined,
   FormOutlined,
   InboxOutlined,
-  PictureOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
 import { DIFFICULTY_COLORS } from "@/utils/constants";
 import { QuestionEditorModal, OPTION_KEYS } from "@/components/admin/QuestionEditorModal";
 import { QuestionContent } from "@/components/QuestionContent";
 import { CameraCapture } from "@/components/admin/CameraCapture";
+import { PhotoSourcePicker } from "@/components/admin/PhotoSourcePicker";
 import { ChoiceCard, ChoiceGrid } from "./CreateWizard";
 
 const { Text, Title } = Typography;
@@ -90,6 +90,7 @@ export function QuestionBuilder({
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const addPhotos = (list: File[]) => {
     const images = list.filter((f) => f.type.startsWith("image/"));
@@ -218,14 +219,21 @@ export function QuestionBuilder({
           <Text strong style={{ display: "block", marginBottom: 8 }}>
             Add photos of handwritten notes or printed book pages
           </Text>
-          <div className="qb-photo-actions">
-            <Button size="large" type="primary" icon={<CameraOutlined />} onClick={takePhoto}>
-              Take photo
-            </Button>
-            <Button size="large" icon={<PictureOutlined />} onClick={() => fileInputRef.current?.click()}>
-              Upload from device
-            </Button>
-          </div>
+          <Button
+            size="large"
+            type="primary"
+            block
+            icon={<CameraOutlined />}
+            onClick={() => setPickerOpen(true)}
+          >
+            {files.length ? "Add another photo" : "Add photo"}
+          </Button>
+          <PhotoSourcePicker
+            open={pickerOpen}
+            onClose={() => setPickerOpen(false)}
+            onTake={takePhoto}
+            onUpload={() => fileInputRef.current?.click()}
+          />
           {/* Hidden pickers: rear camera (phones) and multi-select files. */}
           <input
             ref={cameraInputRef}

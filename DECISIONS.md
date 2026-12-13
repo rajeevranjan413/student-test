@@ -1269,6 +1269,10 @@ offer opening the camera directly as well as uploading from the device.
   and offers *Upload from device* instead.
 - Captured photos join the same list as uploads, so generation (`/api/generate`) is
   unchanged.
+- **Choice in a popup** (maintainer follow-up): a single *Add photo* button opens a
+  source picker — bottom sheet on phones (thumb-reachable, like the OS action sheet),
+  centred dialog on computers. The file/camera input is triggered inside the tap handler
+  so browsers still treat it as a user gesture.
 
 ## D50 — One card frame + photo row for every Settings card — DONE
 

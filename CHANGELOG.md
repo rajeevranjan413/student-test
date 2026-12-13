@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-13 — "Add photo" popup for AI questions
+
+- "Make questions from a photo" now has one **Add photo** button that opens a popup:
+  **Take a photo** or **Upload from device** — a bottom sheet on phones, a small dialog
+  on computers (`components/admin/PhotoSourcePicker.tsx`). Drag-and-drop still works on
+  computers.
+
 ## 2026-12-13 — Removable default photos, crop-to-fit, camera capture, consistent Settings
 
 - **Website photos (D47):** default photos are now ordinary entries — remove any of

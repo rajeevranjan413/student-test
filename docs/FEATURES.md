@@ -192,8 +192,10 @@ same shape as homework, shared parts in `components/admin/create/*`):
    photo (AI)** or **Write a question**. AI drafts land in **"Check these"** with
    **Keep / Edit / Remove** (+ "Keep all"); written questions are ready immediately.
    A progress line shows "X of Y questions ready". Only ready questions are saved.
-   **Adding photos (D49):** two buttons — **Take photo** and **Upload from device**
-   (multiple; drag-and-drop still works on computers). *Take photo* opens the phone's
+   **Adding photos (D49):** one **Add photo** button opens a popup with two choices —
+   **Take a photo** and **Upload from device** (multiple) — as a bottom sheet on phones
+   and a small dialog on computers (`components/admin/PhotoSourcePicker.tsx`);
+   drag-and-drop still works on computers. *Take photo* opens the phone's
    camera app directly (`capture="environment"`); on a computer (no coarse pointer) it
    opens an in-app camera window (`components/admin/CameraCapture.tsx`, getUserMedia)
    with Capture / Retake / Use photo, and explains if camera access is blocked. Shared
