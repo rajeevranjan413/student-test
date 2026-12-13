@@ -2,6 +2,10 @@
 
 ## 2026-12-13 — Better batch switcher in the student app header
 
+- Follow-up: the switcher moved **out of the top bar** into a slim "Showing: [batch ▾]"
+  row just below it, so it no longer crowds the main header. Shown only on Home, Tests,
+  Homework and Study Material (the pages it filters).
+
 - For students in more than one batch, the header's plain drop-down is now a pill button
   (layers icon, current batch or "All batches", chevron). Tapping it opens a **bottom
   sheet on phones** or a **drop-down on computers** listing "All batches" and each batch

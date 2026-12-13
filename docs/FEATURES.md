@@ -1297,7 +1297,9 @@ in `DECISIONS.md D40`.
   `ReviewList`. File homework lists its files with View / Download and a Mark-as-done bar.
 - **Study Material** — a search box over subject folders; the notes page shows the
   **subject name** (from the subject list) and a search over notes.
-- **Header batch switcher (multi-batch students):** the native `<select>` became a pill
+- **Batch switcher (multi-batch students):** lives in a slim **"Showing: …" row under
+  the app bar** (not inside it, so the main header stays clear), only on Home, Tests,
+  Homework and Study Material. The native `<select>` became a pill
   button (`components/layout/BatchSwitcher.tsx` — layers icon, current batch or "All
   batches", chevron). It opens a **bottom sheet on phones** / a **drop-down on wider
   screens** listing "All batches" and every batch with its class time, a ✓ on the active

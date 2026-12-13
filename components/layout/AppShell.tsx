@@ -60,7 +60,12 @@ export function AppBar() {
   const { batches } = useBatches();
   // Only students with more than one batch get a switcher (nothing to switch
   // between otherwise). It filters the student's test list by batch.
-  const showBatchSwitcher = section === "student" && batches.length > 1;
+  // Multi-batch students get a slim "Showing: <batch>" row UNDER the app bar (not in
+  // it) on the pages the choice filters: Home, Tests, Homework, Study Material.
+  const showBatchSwitcher =
+    section === "student" &&
+    batches.length > 1 &&
+    ["/student", "/student/tests", "/student/homework", "/student/study-material"].includes(pathname);
 
   if (section === "none") return null; // no chrome on /, /login, /signup, /home
 
@@ -143,7 +148,6 @@ export function AppBar() {
         </nav>
 
         {/* Trailing actions */}
-        {showBatchSwitcher && <BatchSwitcher />}
         {/* Admin-only: quick access to application settings (F17) */}
         {section === "admin" && (
           <Link
@@ -202,6 +206,14 @@ export function AppBar() {
           </div>
         )}
       </div>
+      {showBatchSwitcher && (
+        <div className="border-t border-border/70">
+          <div className="mx-auto flex h-11 max-w-5xl items-center gap-2 px-3 sm:px-4">
+            <span className="text-xs font-medium text-muted-foreground">Showing</span>
+            <BatchSwitcher />
+          </div>
+        </div>
+      )}
     </header>
   );
 }

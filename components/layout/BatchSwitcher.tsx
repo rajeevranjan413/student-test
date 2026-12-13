@@ -7,8 +7,8 @@ import { useBatches } from "@/components/providers/BatchProvider";
 import { formatBatchTiming } from "@/utils/batch";
 
 /**
- * Header batch switcher for students in more than one batch (F20 follow-up). A pill
- * button showing the current batch; opens a bottom sheet on phones and a drop-down on
+ * Batch switcher for students in more than one batch (F20 follow-up), shown in a slim
+ * "Showing: <batch>" row under the app bar. A pill button showing the current batch; opens a bottom sheet on phones and a drop-down on
  * wider screens with "All batches" + every batch (class time, ✓ on the active one).
  * Same BatchProvider state the student lists filter on. Tailwind, like the app shell.
  */
@@ -74,14 +74,14 @@ export function BatchSwitcher() {
   );
 
   return (
-    <div className="relative mr-1">
+    <div className="relative min-w-0">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={`Batch: ${active?.name ?? "All batches"}. Change batch`}
-        className="tap flex h-9 max-w-[9.5rem] items-center gap-1.5 rounded-full border border-border bg-background pl-2.5 pr-2 text-sm font-medium text-foreground hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-[14rem]"
+        className="tap flex h-8 max-w-[15rem] items-center gap-1.5 rounded-full border border-border bg-background pl-2.5 pr-2 text-sm font-medium text-foreground hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-[22rem]"
       >
         <Layers className="h-4 w-4 shrink-0 text-primary" />
         <span className="truncate">{active?.name ?? "All batches"}</span>
@@ -91,7 +91,7 @@ export function BatchSwitcher() {
       {open && (
         <>
           {/* Wider screens: drop-down under the button (inside the header). */}
-          <div className="absolute right-0 z-50 mt-2 hidden w-72 overflow-hidden rounded-xl border border-border bg-card shadow-lg md:block">
+          <div className="absolute left-0 z-50 mt-2 hidden w-72 overflow-hidden rounded-xl border border-border bg-card shadow-lg md:block">
             <p className="px-4 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Show content for
             </p>
