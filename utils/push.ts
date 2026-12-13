@@ -29,6 +29,10 @@ export type PushPayload = {
   url: string;
   /** Optional collapse tag so repeats of the same item replace, not stack. */
   tag?: string;
+  /** Label of the main action button (D54), e.g. "Open homework". */
+  actionLabel?: string;
+  /** Keep the notification on screen until the student acts (test is live). */
+  requireInteraction?: boolean;
 };
 
 let vapidReady: boolean | null = null;
@@ -64,7 +68,18 @@ export async function notifyBatchStudents(
       .toArray();
     const studentIds = enrollments.map((r) => r.student_id as string).filter(Boolean);
     if (studentIds.length === 0) return;
-    await notifyUsers(studentIds, payload);
+    // Append the batch name to the detail line (D54) — one lookup per fan-out.
+    const batch = await (await col("batches")).findOne({ _id: batchId }, { projection: { name: 1 } });
+    const batchName = (batch?.name as string | undefined)?.trim();
+    const withBatch = batchName
+      ? {
+          ...payload,
+          body: payload.body.includes("\n")
+            ? `${payload.body} · ${batchName}`
+            : `${payload.body}\n${batchName}`,
+        }
+      : payload;
+    await notifyUsers(studentIds, withBatch);
   } catch {
     // Swallow — a notification failure must never break the triggering action.
   }
@@ -112,6 +127,11 @@ export async function notifyUsers(
       body: payload.body,
       url: payload.url,
       tag: payload.tag ?? `${payload.type}-${payload.refId}`,
+      // Rendering hints for the service worker (D54) — all optional/additive.
+      type: payload.type,
+      actionLabel: payload.actionLabel,
+      requireInteraction: payload.requireInteraction ?? false,
+      timestamp: Date.now(),
     });
 
     const stale: string[] = [];

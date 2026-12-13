@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { AuthError, requireTeacher } from "@/utils/auth";
 import { byOrderThenCreated, col, newId, nowIso, toIso } from "@/utils/db";
 import { notifyBatchStudents } from "@/utils/push";
+import { testPublishedNotice } from "@/utils/notifications";
 import { batchNames } from "@/utils/studentTests";
 
 type IncomingOption = { key: string; text: string };
@@ -211,13 +212,17 @@ export async function PUT(
     // Dedupe on (test_published, id) makes a re-publish / edit-and-save a no-op, so
     // students aren't spammed. Closing a test (publish but status='closed') is skipped.
     if (nextStatus === "published") {
-      await notifyBatchStudents(batchId, {
-        type: "test_published",
-        refId: id,
-        title: "New test scheduled",
-        body: title.trim(),
-        url: `/student/tests/${id}`,
-      });
+      await notifyBatchStudents(
+        batchId,
+        testPublishedNotice({
+          refId: id,
+          url: `/student/tests/${id}`,
+          title: title.trim(),
+          scheduledAt: scheduledIso,
+          durationMinutes: durationMinutes ?? 30,
+          questionCount: Array.isArray(questions) ? questions.length : undefined,
+        })
+      );
     }
 
     return NextResponse.json({ id, status: nextStatus });

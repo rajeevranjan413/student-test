@@ -20,6 +20,7 @@ import { deleteFilesForParents, filesByParent } from "@/utils/files";
 import { col, newId, nowIso, type Doc } from "@/utils/db";
 import { batchNames } from "@/utils/studentTests";
 import { notifyBatchStudents } from "@/utils/push";
+import { studyMaterialNotice } from "@/utils/notifications";
 
 function handleError(error: unknown) {
   if (error instanceof AuthError)
@@ -278,13 +279,16 @@ export async function POST(request: Request) {
 
       // Notify enrolled students of the new note (F15; best-effort). Deep-link to the
       // subject folder so the student lands where the note lives.
-      await notifyBatchStudents(target.batchId, {
-        type: "study_material",
-        refId: row._id,
-        title: "New study material",
-        body: title,
-        url: `/student/study-material/${target.subjectId}`,
-      });
+      await notifyBatchStudents(
+        target.batchId,
+        studyMaterialNotice({
+          refId: row._id,
+          url: `/student/study-material/${target.subjectId}`,
+          title,
+          subjectName,
+          fileCount: sources.length,
+        })
+      );
     }
 
     return NextResponse.json({

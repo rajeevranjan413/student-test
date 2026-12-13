@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { col } from "@/utils/db";
 import { notifyBatchStudents } from "@/utils/push";
+import { testLiveNotice } from "@/utils/notifications";
 
 // Scheduler hook (F15): push a "test is live" reminder for tests whose scheduled_at
 // has just passed. Drive it from Vercel Cron (or any scheduler) every few minutes.
@@ -38,19 +39,20 @@ export async function GET(request: Request) {
           archived_at: null,
           scheduled_at: { $lte: now.toISOString(), $gte: since },
         },
-        { projection: { title: 1, batch_id: 1 } }
+        { projection: { title: 1, batch_id: 1, duration_minutes: 1 } }
       )
       .toArray();
 
     for (const q of candidates) {
-      await notifyBatchStudents(q.batch_id as string, {
-        type: "test_live",
-        refId: q._id,
-        title: "Test is live now",
-        body: (q.title as string) || "Your scheduled test is now available.",
-        url: `/student/tests/${q._id}`,
-        tag: `test-live-${q._id}`,
-      });
+      await notifyBatchStudents(
+        q.batch_id as string,
+        testLiveNotice({
+          refId: q._id,
+          url: `/student/tests/${q._id}`,
+          title: (q.title as string) || "Your scheduled test",
+          durationMinutes: (q.duration_minutes as number | undefined) ?? undefined,
+        })
+      );
     }
 
     return NextResponse.json({ ok: true, checked: candidates.length });

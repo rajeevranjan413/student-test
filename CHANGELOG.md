@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 2026-12-13 — Richer push notifications
+
+- Each notification now has its own layout: **📝 New homework** (due date, questions or
+  files), **🗓️ New test scheduled** (opening time, duration, questions), **🔴 Test is live
+  now** (stays on screen until tapped) and **📚 New notes · Subject** (file count) — each
+  with the batch name, an action button (Open homework / View test / Start test / Open
+  notes) and **Later**.
+- Times are shown in India time (`APP_TIMEZONE`, default `Asia/Kolkata`) since the server
+  runs in UTC; new monochrome status-bar badge (`public/badge-96.png`), timestamp and a
+  short vibration.
+- Built in one place: `utils/notifications.ts`; the service worker renders the new fields
+  and still accepts older payloads.
+
 ## 2026-12-13 — Consistent detail pages; simpler AI question creation
 
 - **Admin UI audit:** every admin list and detail page now uses the shared headers,

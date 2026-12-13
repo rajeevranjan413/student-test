@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { AuthError, requireTeacher } from "@/utils/auth";
 import { col, countBy, newId, nowIso, toIso } from "@/utils/db";
 import { notifyBatchStudents } from "@/utils/push";
+import { testPublishedNotice } from "@/utils/notifications";
 import { batchNames } from "@/utils/studentTests";
 
 type IncomingOption = { key: string; text: string };
@@ -180,13 +181,17 @@ export async function POST(request: Request) {
       // Notify enrolled students of a newly-published test (F15; best-effort). The
       // "test is live" reminder at scheduled_at is fired separately by the cron.
       if (publish) {
-        await notifyBatchStudents(bId, {
-          type: "test_published",
-          refId: quiz._id,
-          title: "New test scheduled",
-          body: cleanTitle,
-          url: `/student/tests/${quiz._id}`,
-        });
+        await notifyBatchStudents(
+          bId,
+          testPublishedNotice({
+            refId: quiz._id,
+            url: `/student/tests/${quiz._id}`,
+            title: cleanTitle,
+            scheduledAt: scheduledIso,
+            durationMinutes: durationMinutes ?? 30,
+            questionCount: questions.length,
+          })
+        );
       }
     }
 

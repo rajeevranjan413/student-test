@@ -1339,3 +1339,22 @@ all details in a prompt box; and allow generating MCQs from the prompt alone.
 - Kept from D51 because they are invisible to the teacher: the stricter quality rules,
   JSON mode, the `avoid` list and `answerFromImage` ("Check answer" tag).
 
+## D54 — Rich, per-kind push notifications built server-side (F15) — DONE
+
+**Context (maintainer request, 2026-12-13):** improve the notification UI for each
+notification.
+
+**Decisions:**
+- **One builder per kind** in `utils/notifications.ts` (homework, test published, test
+  live, study material) so wording, emoji, details and button label are consistent and
+  easy to tune; call sites pass structured facts (due date, counts, subject) instead of
+  hand-writing strings.
+- **Timezone:** dates are formatted on the server with `APP_TIMEZONE` (default
+  `Asia/Kolkata`) because the host runs in UTC — otherwise "Opens 3:30 AM" would appear.
+- **Batch name added centrally** in `notifyBatchStudents` (one lookup per fan-out).
+- The service worker renders the extra fields additively (`actions`, `badge`,
+  `timestamp`, `vibrate`, `requireInteraction` only for "test is live"); older payloads
+  still render. Payloads still never include answers or private data.
+- New monochrome badge `public/badge-96.png` (white glyph on transparency, as Android
+  requires for the status bar).
+

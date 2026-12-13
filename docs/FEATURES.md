@@ -988,6 +988,21 @@ whose `scheduled_at` has passed within a short look-back window and fans out a
 matter how often the cron runs. Wire it to **Vercel Cron** (or Supabase `pg_cron`) at
 a few-minute cadence — see `.env.example` / `DECISIONS.md D30`.
 
+**Notification content (D54):** each kind has its own rich layout, built in one place
+(`utils/notifications.ts`) from the item's details — titles never carry answers or
+private data (F10):
+| Kind | Title | Body (line 1 · line 2) | Button |
+|---|---|---|---|
+| Homework | 📝 New homework | item title · "Due Mon 14 Dec, 5 PM · 10 questions / 2 files · Batch" | Open homework |
+| Test published | 🗓️ New test scheduled | test title · "Opens Tue 15 Dec, 9 AM · 60 min · 50 questions · Batch" | View test |
+| Test live | 🔴 Test is live now | test title · "60 min · tap to start · Batch" (stays until dismissed) | Start test |
+| Study material | 📚 New notes · *Subject* | note title · "3 files · Batch" | Open notes |
+Every notification adds the batch name (looked up in `notifyBatchStudents`), formats
+times in the centre's timezone (`APP_TIMEZONE`, default `Asia/Kolkata` — the server
+runs in UTC), shows a monochrome status-bar **badge** (`/badge-96.png`), a timestamp,
+a short vibration, and a **Later** action that just dismisses it. Tapping the
+notification or its main button opens the deep link (unchanged).
+
 **Opt-in UX:** a **bell toggle** (`PushToggle`) on the student home (`/student`).
 Browsers require a user gesture to grant notification permission, so it is strictly
 opt-in; the toggle reflects the live permission/subscription state and hides where

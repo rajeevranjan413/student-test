@@ -21,6 +21,7 @@ import { filesByParent } from "@/utils/files";
 import { col, countBy, newId, nowIso, toIso, type Doc } from "@/utils/db";
 import { batchNames } from "@/utils/studentTests";
 import { notifyBatchStudents } from "@/utils/push";
+import { homeworkNotice } from "@/utils/notifications";
 
 type IncomingOption = { key: string; text: string };
 type IncomingQuestion = {
@@ -233,13 +234,16 @@ async function createMcqHomework(body: Record<string, unknown>) {
 
       // Notify enrolled students of newly-published homework (F15; best-effort).
       if (publish) {
-        await notifyBatchStudents(bId, {
-          type: "homework",
-          refId: hw._id,
-          title: "New homework",
-          body: cleanTitle,
-          url: `/student/homework/${hw._id}`,
-        });
+        await notifyBatchStudents(
+          bId,
+          homeworkNotice({
+            refId: hw._id,
+            url: `/student/homework/${hw._id}`,
+            title: cleanTitle,
+            dueAt: hw.due_at,
+            questionCount: questions.length,
+          })
+        );
       }
     }
 
@@ -386,13 +390,16 @@ async function createFileHomework(body: Record<string, unknown>) {
 
       // Notify enrolled students of newly-published homework (F15; best-effort).
       if (publish) {
-        await notifyBatchStudents(bId, {
-          type: "homework",
-          refId: hw._id,
-          title: "New homework",
-          body: title,
-          url: `/student/homework/${hw._id}`,
-        });
+        await notifyBatchStudents(
+          bId,
+          homeworkNotice({
+            refId: hw._id,
+            url: `/student/homework/${hw._id}`,
+            title,
+            dueAt: hw.due_at,
+            fileCount: sources.length,
+          })
+        );
       }
     }
 

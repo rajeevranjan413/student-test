@@ -85,13 +85,23 @@ self.addEventListener("push", (event) => {
   }
 
   const title = data.title || "Neeraj Competitive Classes";
+  // Rich, per-kind rendering (D54). Every field below is optional, so an older
+  // payload (title/body/url/tag only) still shows a normal notification.
   const options = {
     body: data.body || "",
     icon: "/icon-192.png",
-    badge: "/icon-192.png",
+    // Monochrome glyph for the Android status bar (white on transparency).
+    badge: "/badge-96.png",
     tag: data.tag || undefined,
     renotify: Boolean(data.tag),
-    data: { url: data.url || "/student" },
+    timestamp: typeof data.timestamp === "number" ? data.timestamp : Date.now(),
+    vibrate: [80, 40, 80],
+    requireInteraction: Boolean(data.requireInteraction),
+    actions: [
+      { action: "open", title: data.actionLabel || "Open" },
+      { action: "dismiss", title: "Later" },
+    ],
+    data: { url: data.url || "/student", type: data.type || null },
   };
 
   event.waitUntil(self.registration.showNotification(title, options));
@@ -99,6 +109,8 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  // "Later" just dismisses; the body tap and the main button open the deep link.
+  if (event.action === "dismiss") return;
   const targetUrl = (event.notification.data && event.notification.data.url) || "/student";
   const targetPath = new URL(targetUrl, self.location.origin).pathname;
 
