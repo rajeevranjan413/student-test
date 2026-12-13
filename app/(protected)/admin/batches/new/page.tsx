@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { App, Card, Form } from "antd";
+import Link from "next/link";
+import { App, Breadcrumb, Card, Form } from "antd";
 import { BookOutlined } from "@ant-design/icons";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { BatchForm, type BatchFormValues } from "@/components/admin/BatchForm";
@@ -42,6 +43,10 @@ export default function CreateBatchPage() {
 
   return (
     <PageContainer max={680}>
+      <Breadcrumb
+        style={{ marginBottom: 12 }}
+        items={[{ title: <Link href="/admin/batches">Batches</Link> }, { title: "New batch" }]}
+      />
       <AdminPageHeader
         icon={<BookOutlined />}
         title="New batch"

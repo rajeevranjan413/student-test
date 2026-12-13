@@ -1286,7 +1286,7 @@ offer opening the camera directly as well as uploading from the device.
   and adds a `beforeunload` warning while anything is unsaved.
 - Banners can be reordered (slide order is what students see), matching the gallery.
 
-## D51 — AI generation: concept vs printed-MCQ modes, exam profiles, stricter prompts — DONE
+## D51 — AI generation: concept vs printed-MCQ modes, exam profiles, stricter prompts — SUPERSEDED by D53
 
 **Context (maintainer request, 2026-12-13):** a photo can be a concept (then the exam
 level must be specified so questions fit that exam) or a picture of ready MCQs.
@@ -1306,4 +1306,36 @@ level must be specified so questions fit that exam) or a picture of ready MCQs.
   transcription; the defensive parser/validator stays as the safety net.
 - **`avoid` list** of already-added questions to reduce duplicates across rounds.
 - API changes are additive; old clients (no `mode`) get concept mode as before.
+
+## D52 — Admin detail pages (homework, test, batch) share one kit and match the student detail (F27) — DONE
+
+**Context (maintainer request, 2026-12-13):** make the homework detail page consistent, and
+any other detail page left (test, batch).
+
+**Decisions:**
+- Same structure as the student detail (F24): breadcrumb, header card with actions, a
+  KPI row (values in text colour, state via meters/labels), then content cards.
+- **Completion uses the batch's enrolled count from the existing `GET /api/batches`**
+  list (already loaded elsewhere) — no API change.
+- Theme tokens replace hard-coded greens so the correct-answer highlight reads in dark
+  mode; delete uses a confirm dialog like the Students pages instead of a Popconfirm.
+- One kit (`components/admin/detail.tsx`) for header, KPI tiles, confirms, skeleton/error,
+  question and file rows; the outcome tag + score meter move there from the student
+  detail so test results and a student's history render identically.
+
+## D53 — AI generation stays simple: one detailed teacher prompt; photos optional — DONE
+
+**Context (maintainer request, 2026-12-13):** keep question creation as simple as before —
+no mode/exam/difficulty/language controls; only improve the prompt, with the admin writing
+all details in a prompt box; and allow generating MCQs from the prompt alone.
+
+**Decisions:**
+- **Remove D51's controls and `utils/examProfiles.ts`.** The teacher's free-text
+  instructions (≤ 2000 chars) carry exam, level, language and any special handling.
+- **One adaptive server prompt** with an explicit priority: teacher instructions first;
+  then, if images contain complete MCQs, transcribe faithfully; else write new questions
+  from the image content; with no images, write from the instructions alone.
+- **Images are optional; at least one image or a prompt is required.**
+- Kept from D51 because they are invisible to the teacher: the stricter quality rules,
+  JSON mode, the `avoid` list and `answerFromImage` ("Check answer" tag).
 

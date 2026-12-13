@@ -936,65 +936,6 @@
   border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
   background: color-mix(in srgb, var(--primary) 5%, var(--card));
 }
-/* "What's in the photo?" mode cards + generation options grid (D51). */
-.qb-mode {
-  display: grid;
-  gap: 10px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-@media (max-width: 420px) {
-  .qb-mode {
-    grid-template-columns: 1fr;
-  }
-}
-.qb-mode-option {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px;
-  font: inherit;
-  text-align: left;
-  color: var(--foreground);
-  background: var(--card);
-  border: 1.5px solid var(--border);
-  border-radius: 14px;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-.qb-mode-option.is-active {
-  border-color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 8%, var(--card));
-}
-.qb-mode-option:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 35%, transparent);
-}
-.qb-mode-icon {
-  display: inline-flex;
-  flex-shrink: 0;
-  width: 40px;
-  height: 40px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 12px;
-  font-size: 19px;
-  color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 12%, transparent);
-}
-.qb-mode-option.is-active .qb-mode-icon {
-  color: #fff;
-  background: var(--primary);
-}
-.qb-gen-grid {
-  display: grid;
-  gap: 12px;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
-  margin-top: 16px;
-}
-.qb-gen-wide {
-  grid-column: 1 / -1;
-}
-
 /* Photo area: dashed placeholder → thumbnail grid; also a drop zone. */
 .qb-photos {
   border: 2px dashed var(--border);
@@ -1150,6 +1091,13 @@
   background:
     linear-gradient(to right, transparent calc(33.33% - 0.5px), rgba(255, 255, 255, 0.7) calc(33.33% - 0.5px), rgba(255, 255, 255, 0.7) calc(33.33% + 0.5px), transparent calc(33.33% + 0.5px), transparent calc(66.66% - 0.5px), rgba(255, 255, 255, 0.7) calc(66.66% - 0.5px), rgba(255, 255, 255, 0.7) calc(66.66% + 0.5px), transparent calc(66.66% + 0.5px)),
     linear-gradient(to bottom, transparent calc(33.33% - 0.5px), rgba(255, 255, 255, 0.7) calc(33.33% - 0.5px), rgba(255, 255, 255, 0.7) calc(33.33% + 0.5px), transparent calc(33.33% + 0.5px), transparent calc(66.66% - 0.5px), rgba(255, 255, 255, 0.7) calc(66.66% - 0.5px), rgba(255, 255, 255, 0.7) calc(66.66% + 0.5px), transparent calc(66.66% + 0.5px));
+}
+
+/* Detail header actions: share the row on phones (F27). */
+@media (max-width: 767px) {
+  .detail-actions > * {
+    flex: 1 1 0;
+  }
 }
 
 /* A whole-row link inside a card (e.g. a student's batches). */

@@ -20,15 +20,14 @@ import {
   Row,
   Select,
   Space,
-  Spin,
   Tag,
   Typography,
 } from "antd";
-import {
-  ArrowLeftOutlined,
-  EditOutlined,
-  PlusOutlined,
-} from "@ant-design/icons";
+import { Breadcrumb } from "antd";
+import Link from "next/link";
+import { EditOutlined, PlusOutlined } from "@ant-design/icons";
+import { AdminPageHeader } from "@/components/admin/ui";
+import { DetailError, DetailSkeleton } from "@/components/admin/detail";
 import { DIFFICULTY_COLORS } from "@/utils/constants";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { formatBatchTiming } from "@/utils/batch";
@@ -222,40 +221,45 @@ export default function EditTestPage({
 
   if (loading)
     return (
-      <Flex justify="center" style={{ padding: 64 }}>
-        <Spin size="large" />
-      </Flex>
+      <PageContainer max={920}>
+        <DetailSkeleton />
+      </PageContainer>
     );
 
   if (error)
     return (
       <PageContainer max={920}>
-        <Button
-          icon={<ArrowLeftOutlined />}
-          onClick={() => router.push("/admin/quizzes")}
-          style={{ marginBottom: 16 }}
-        >
-          Back to tests
-        </Button>
-        <Card>
-          <Empty description={error} />
-        </Card>
+        <DetailError
+          title="Couldn't open this test"
+          message={error}
+          onRetry={() => window.location.reload()}
+          backHref="/admin/quizzes"
+          backLabel="Back to tests"
+        />
       </PageContainer>
     );
 
   return (
     <PageContainer max={920}>
-      <Button
-        type="text"
-        icon={<ArrowLeftOutlined />}
-        onClick={() => router.push(`/admin/quizzes/${id}`)}
-        style={{ marginBottom: 8, paddingLeft: 0 }}
-      >
-        Back to test
-      </Button>
-      <Title level={3} style={{ marginTop: 0 }}>
-        Edit test
-      </Title>
+      <Breadcrumb
+        style={{ marginBottom: 12 }}
+        items={[
+          { title: <Link href="/admin/quizzes">Tests</Link> },
+          { title: <Link href={`/admin/quizzes/${id}`}>{form.getFieldValue("title") || "Test"}</Link> },
+          { title: "Edit" },
+        ]}
+      />
+      <AdminPageHeader
+        icon={<EditOutlined />}
+        title="Edit test"
+        subtitle={
+          attemptCount > 0
+            ? "Students have attempted this test — settings can change, questions are locked."
+            : "Change the settings and questions, then save."
+        }
+        from="#34d399"
+        to="#059669"
+      />
 
       <Card>
         <Form form={form} layout="vertical">

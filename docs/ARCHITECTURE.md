@@ -153,14 +153,14 @@ progress; seed data + live verification remain.
 
 ## 5. AI generation contract (`/api/generate`)
 
-- Input: `multipart/form-data` — `images` (one or more; legacy `image` accepted),
-  `count`, `extraPrompt` (legacy `prompt` accepted), and (D51, all optional) `mode`
-  (`concept` default | `extract`), `exam` (profile id), `difficulty`
-  (`easy`|`mixed`|`hard`), `language` (`en`|`hi`|`as_photo`), `avoid` (JSON string[]).
+- Input: `multipart/form-data` — `images` (zero or more; legacy `image` accepted),
+  `count`, `extraPrompt` (the teacher's detailed instructions, ≤ 2000 chars; legacy
+  `prompt` accepted) and optional `avoid` (JSON string[]). **At least one image or a
+  non-empty prompt is required** (prompt-only generation, D53).
 - Model: `gemini-2.0-flash` (override with `GEMINI_MODEL`).
 - Output: `{ questions: [{ text, options:[{key,text}]×4, correctOptionKey,
-  explanation, difficulty, answerFromImage? }] }` (`answerFromImage` only in
-  `extract` mode). Server parses defensively (strips fences,
+  explanation, difficulty, answerFromImage? }] }` (`answerFromImage` only when the
+  questions were transcribed from a photo). Server parses defensively (strips fences,
   validates 4 options + valid key), **drops malformed items**, returns 502 on
   unreadable/empty so the UI can retry. The key never leaves the server.
 

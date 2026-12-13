@@ -94,7 +94,7 @@ export function BatchPicker({
                   {timing ?? "No timing set"}
                 </Text>
               </div>
-              <RightOutlined style={{ color: "rgba(148,163,184,0.9)", fontSize: 13 }} />
+              <RightOutlined style={{ color: "var(--muted-foreground)", fontSize: 13 }} />
             </div>
 
             <div style={{ marginTop: 14 }}>

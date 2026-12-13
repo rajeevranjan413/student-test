@@ -11,8 +11,6 @@ import {
   Input,
   InputNumber,
   Progress,
-  Segmented,
-  Select,
   Space,
   Tag,
   Typography,
@@ -25,19 +23,10 @@ import {
   EditOutlined,
   FormOutlined,
   CloseOutlined,
-  FileSearchOutlined,
   PlusOutlined,
-  ReadOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
 import { DIFFICULTY_COLORS } from "@/utils/constants";
-import {
-  DEFAULT_EXAM_ID,
-  EXAM_PROFILES,
-  type GenDifficulty,
-  type GenLanguage,
-  type GenMode,
-} from "@/utils/examProfiles";
 import { QuestionEditorModal, OPTION_KEYS } from "@/components/admin/QuestionEditorModal";
 import { QuestionContent } from "@/components/QuestionContent";
 import { CameraCapture } from "@/components/admin/CameraCapture";
@@ -96,11 +85,6 @@ export function QuestionBuilder({
     Math.max(1, Math.min(20, (target ?? 5) - ready.length || 5))
   );
   const [focus, setFocus] = useState("");
-  // What the photo holds + how to pitch the questions (D51).
-  const [mode, setMode] = useState<GenMode>("concept");
-  const [exam, setExam] = useState(DEFAULT_EXAM_ID);
-  const [level, setLevel] = useState<GenDifficulty>("mixed");
-  const [language, setLanguage] = useState<GenLanguage>("en");
   const [generating, setGenerating] = useState(false);
   const [editing, setEditing] = useState<{ q: BuilderQuestion; from: "new" | "pending" | "ready" } | null>(null);
   const reviewRef = useRef<HTMLDivElement>(null);
@@ -137,26 +121,18 @@ export function QuestionBuilder({
   };
 
   const generate = async () => {
-    if (files.length === 0) {
-      message.warning("Add at least one photo first.");
+    if (files.length === 0 && !focus.trim()) {
+      message.warning("Add a photo or write what questions you want.");
       return;
     }
     setGenerating(true);
     try {
       const fd = new FormData();
       files.forEach((f) => fd.append("images", (f.originFileObj ?? f) as File));
-      fd.append("mode", mode);
-      fd.append("extraPrompt", focus);
-      fd.append("language", mode === "extract" ? "as_photo" : language);
-      if (mode === "concept") {
-        fd.append("count", String(count));
-        fd.append("exam", exam);
-        fd.append("difficulty", level);
-        // Don't repeat what's already in this test/homework.
-        fd.append("avoid", JSON.stringify([...ready, ...pending].map((q) => q.text).slice(-40)));
-      } else {
-        fd.append("count", "30");
-      }
+      fd.append("count", String(count));
+      fd.append("extraPrompt", focus.trim());
+      // Don't repeat what's already in this test/homework.
+      fd.append("avoid", JSON.stringify([...ready, ...pending].map((q) => q.text).slice(-40)));
       const res = await fetch("/api/generate", { method: "POST", body: fd });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Couldn't make questions. Please try again.");
@@ -229,8 +205,8 @@ export function QuestionBuilder({
       <ChoiceGrid>
         <ChoiceCard
           icon={<CameraOutlined />}
-          title="Make questions from a photo"
-          description="Upload notes or a book page — AI writes questions for you to check."
+          title="Make questions with AI"
+          description="From a photo of notes or a question paper, or just describe what you need."
           selected={showAi}
           onClick={() => setShowAi((v) => !v)}
         />
@@ -246,45 +222,8 @@ export function QuestionBuilder({
       {showAi && (
         <Card style={{ marginTop: 12 }} styles={{ body: { padding: 16 } }}>
           <Text strong style={{ display: "block", marginBottom: 8 }}>
-            What&apos;s in the photo?
+            Photos <Text type="secondary">(optional)</Text>
           </Text>
-          <div className="qb-mode">
-            {(
-              [
-                {
-                  value: "concept",
-                  icon: <ReadOutlined />,
-                  title: "Notes / a topic",
-                  hint: "AI writes new questions for your exam",
-                },
-                {
-                  value: "extract",
-                  icon: <FileSearchOutlined />,
-                  title: "Printed MCQs",
-                  hint: "AI copies the questions from the photo",
-                },
-              ] as const
-            ).map((m) => (
-              <button
-                key={m.value}
-                type="button"
-                className={`qb-mode-option tap${mode === m.value ? " is-active" : ""}`}
-                aria-pressed={mode === m.value}
-                onClick={() => setMode(m.value)}
-              >
-                <span className="qb-mode-icon">{m.icon}</span>
-                <span style={{ minWidth: 0 }}>
-                  <Text strong style={{ display: "block" }}>
-                    {m.title}
-                  </Text>
-                  <Text type="secondary" style={{ fontSize: 12.5 }}>
-                    {m.hint}
-                  </Text>
-                </span>
-              </button>
-            ))}
-          </div>
-          <div style={{ height: 16 }} />
           {/* Photo area: an empty-state placeholder, then a thumbnail grid with an
               "Add photo" tile. The whole area is also a drop zone on computers. */}
           <div
@@ -309,10 +248,10 @@ export function QuestionBuilder({
                   <CameraOutlined />
                 </span>
                 <Text strong style={{ fontSize: 16 }}>
-                  Add photos of your notes
+                  Add photos of notes or a question paper
                 </Text>
                 <Text type="secondary" style={{ maxWidth: 360 }}>
-                  Handwritten notes or printed book pages — clear, well-lit photos work best.
+                  Clear, well-lit photos work best. Or skip photos and just describe the questions below.
                 </Text>
                 <Button type="primary" size="large" icon={<PlusOutlined />} onClick={() => setPickerOpen(true)}>
                   Add photo
@@ -389,87 +328,33 @@ export function QuestionBuilder({
             onCapture={(file) => addPhotos([file])}
             onUploadInstead={() => fileInputRef.current?.click()}
           />
-          {mode === "concept" ? (
-            <div className="qb-gen-grid">
-              <div className="qb-gen-wide">
-                <Text>Which exam is this for?</Text>
-                <Select
-                  showSearch
-                  optionFilterProp="label"
-                  value={exam}
-                  onChange={setExam}
-                  options={EXAM_PROFILES.map((e) => ({ value: e.id, label: e.label }))}
-                  style={{ width: "100%", marginTop: 4 }}
-                />
-              </div>
-              <div>
-                <Text>Difficulty</Text>
-                <Segmented<GenDifficulty>
-                  block
-                  value={level}
-                  onChange={setLevel}
-                  options={[
-                    { value: "easy", label: "Easy" },
-                    { value: "mixed", label: "Mixed" },
-                    { value: "hard", label: "Exam-hard" },
-                  ]}
-                  style={{ marginTop: 4 }}
-                />
-              </div>
-              <div>
-                <Text>Language</Text>
-                <Segmented<GenLanguage>
-                  block
-                  value={language}
-                  onChange={setLanguage}
-                  options={[
-                    { value: "en", label: "English" },
-                    { value: "hi", label: "हिंदी" },
-                    { value: "as_photo", label: "As photo" },
-                  ]}
-                  style={{ marginTop: 4 }}
-                />
-              </div>
-              <div>
-                <Text>How many questions?</Text>
-                <InputNumber
-                  min={1}
-                  max={20}
-                  value={count}
-                  onChange={(v) => setCount(v ?? 1)}
-                  style={{ width: "100%", marginTop: 4 }}
-                />
-              </div>
-              <div className="qb-gen-wide">
-                <Text>Anything to focus on? (optional)</Text>
-                <Input
-                  value={focus}
-                  onChange={(e) => setFocus(e.target.value)}
-                  maxLength={300}
-                  placeholder="e.g. only Newton's third law, more numericals"
-                  style={{ marginTop: 4 }}
-                />
-              </div>
-            </div>
-          ) : (
-            <div style={{ marginTop: 16 }}>
-              <Text type="secondary" style={{ display: "block" }}>
-                Every complete question in the photo is copied exactly as printed (up to 30). If the answer is
-                marked in the photo it&apos;s used; otherwise the AI works it out — those are tagged{" "}
-                <Tag color="orange" style={{ marginInlineEnd: 0 }}>
-                  Check answer
-                </Tag>{" "}
-                for you to verify.
-              </Text>
-              <Input
-                value={focus}
-                onChange={(e) => setFocus(e.target.value)}
-                maxLength={300}
-                placeholder="Optional note, e.g. only questions 1–10"
-                style={{ marginTop: 10 }}
-              />
-            </div>
-          )}
+          <div style={{ marginTop: 16 }}>
+            <Text strong>Instructions for the AI</Text>
+            <Input.TextArea
+              value={focus}
+              onChange={(e) => setFocus(e.target.value)}
+              maxLength={2000}
+              showCount
+              autoSize={{ minRows: 4, maxRows: 10 }}
+              placeholder={
+                "Write everything the AI should know, e.g.\n" +
+                "• SSC GD level, in Hindi, medium difficulty\n" +
+                "• Topic: Indian rivers — origin and tributaries\n" +
+                "• The photo is a question paper — copy the questions as they are"
+              }
+              style={{ marginTop: 6 }}
+            />
+          </div>
+          <div style={{ marginTop: 12, maxWidth: 200 }}>
+            <Text>How many questions?</Text>
+            <InputNumber
+              min={1}
+              max={30}
+              value={count}
+              onChange={(v) => setCount(v ?? 1)}
+              style={{ width: "100%", marginTop: 4 }}
+            />
+          </div>
           <Button
             type="primary"
             block
@@ -479,11 +364,7 @@ export function QuestionBuilder({
             onClick={generate}
             style={{ marginTop: 16 }}
           >
-            {generating
-              ? "Reading the photo…"
-              : mode === "extract"
-                ? "Copy questions from photo"
-                : "Make questions"}
+            {generating ? (files.length ? "Reading the photo…" : "Writing questions…") : "Make questions"}
           </Button>
         </Card>
       )}

@@ -2,36 +2,26 @@
 
 import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  App,
-  Button,
-  Card,
-  Descriptions,
-  Empty,
-  Flex,
-  List,
-  Popconfirm,
-  Space,
-  Spin,
-  Tag,
-  Typography,
-} from "antd";
-import {
-  ArrowLeftOutlined,
-  CheckCircleFilled,
-  DeleteOutlined,
-  DownloadOutlined,
-  EyeOutlined,
-  FileImageOutlined,
-  FilePdfOutlined,
-  SolutionOutlined,
-} from "@ant-design/icons";
+import { App, Button, Card, Empty, Flex, Tag, Typography } from "antd";
+import { DeleteOutlined, FilePdfOutlined, SolutionOutlined } from "@ant-design/icons";
 import { PageContainer } from "@/components/layout/PageContainer";
-import { QuestionContent } from "@/components/QuestionContent";
-import { DIFFICULTY_COLORS } from "@/utils/constants";
-import { formatFileSize, isImageMime, type StoredFileMeta } from "@/utils/studyMaterial";
+import { HomeworkStatusTag } from "@/components/admin/ui";
+import { dueInfo } from "@/utils/studentTime";
+import { fmtDate } from "@/components/admin/students";
+import {
+  DetailError,
+  DetailHeader,
+  DetailSkeleton,
+  FileRow,
+  KpiRow,
+  KpiTile,
+  QuestionView,
+  confirmDanger,
+} from "@/components/admin/detail";
+import { useNow } from "@/components/student/useNow";
+import type { StoredFileMeta } from "@/utils/studyMaterial";
 
-const { Title, Text, Paragraph } = Typography;
+const { Text, Paragraph } = Typography;
 
 type Question = {
   uid: string;
@@ -61,39 +51,48 @@ type HomeworkDetail = {
 };
 
 /**
- * Admin Homework detail hub (F14 / D29): the full homework — MCQ questions (with the
- * correct answer marked, admin-only) or attached files with View / Download — plus
- * Delete. This is the only place a homework is viewed/downloaded/deleted; the list
- * screens are navigation-only.
+ * Admin Homework detail hub (F14, consistent with the other detail pages — F27/D52):
+ * header with Delete, KPI tiles (completion vs the batch's enrolled count), then the
+ * MCQ questions (correct answer marked, admin-only) or the attached files. The only
+ * place a homework is viewed / downloaded / deleted.
  */
-export default function HomeworkDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default function HomeworkDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
+  const now = useNow();
   const [hw, setHw] = useState<HomeworkDetail | null>(null);
+  const [enrolled, setEnrolled] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
-  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     (async () => {
       try {
-        const res = await fetch(`/api/homework/${id}`);
-        if (res.ok) setHw(await res.json());
+        const [hRes, bRes] = await Promise.all([fetch(`/api/homework/${id}`), fetch("/api/batches")]);
+        if (!hRes.ok) {
+          setError((await hRes.json().catch(() => ({}))).error ?? "Homework not found.");
+          return;
+        }
+        const data = (await hRes.json()) as HomeworkDetail;
+        setHw(data);
+        setError(null);
+        if (bRes.ok) {
+          const batches = (await bRes.json()) as { id: string; student_count?: number }[];
+          setEnrolled(batches.find((b) => b.id === data.batch_id)?.student_count ?? null);
+        }
+      } catch {
+        setError("Failed to load homework. Check your connection.");
       } finally {
         setLoading(false);
       }
     })();
-  }, [id]);
+  }, [id, reloadKey]);
 
   const openFile = async (fileId: string, mode: "view" | "download") => {
     try {
-      const res = await fetch(
-        `/api/homework/${id}/download?mode=${mode}&file=${encodeURIComponent(fileId)}`
-      );
+      const res = await fetch(`/api/homework/${id}/download?mode=${mode}&file=${encodeURIComponent(fileId)}`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.url) throw new Error(data.error || "Could not open the file");
       window.open(data.url, "_blank", "noopener,noreferrer");
@@ -102,233 +101,161 @@ export default function HomeworkDetailPage({
     }
   };
 
-  const handleDelete = async () => {
-    setDeleting(true);
-    try {
-      const res = await fetch(`/api/homework/${id}`, { method: "DELETE" });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Failed to delete");
-      message.success(data.archived ? "Homework archived — history kept." : "Homework deleted.");
-      router.push("/admin/homework");
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : "Failed to delete");
-      setDeleting(false);
-    }
-  };
+  const confirmDelete = () =>
+    confirmDanger(modal, {
+      title: `Delete "${hw?.title ?? "this homework"}"?`,
+      content: "If any student has already done it, it is archived instead so their history is kept.",
+      okText: "Delete",
+      onOk: async () => {
+        const res = await fetch(`/api/homework/${id}`, { method: "DELETE" });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          message.error(data.error || "Failed to delete");
+          return;
+        }
+        message.success(data.archived ? "Homework archived — history kept." : "Homework deleted.");
+        router.push("/admin/homework");
+      },
+    });
 
-  if (loading) {
+  if (loading)
     return (
       <PageContainer>
-        <div style={{ display: "flex", justifyContent: "center", padding: 64 }}>
-          <Spin />
-        </div>
+        <DetailSkeleton />
       </PageContainer>
     );
-  }
 
-  if (!hw) {
+  if (error || !hw)
     return (
       <PageContainer>
-        <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => router.push("/admin/homework")}>
-          Back to homework
-        </Button>
-        <Card style={{ marginTop: 16 }}>
-          <Empty description="Homework not found." />
-        </Card>
+        <DetailError
+          title="Couldn't open this homework"
+          message={error ?? "It may have been removed."}
+          onRetry={() => {
+            setLoading(true);
+            setError(null);
+            setReloadKey((k) => k + 1);
+          }}
+          backHref="/admin/homework"
+          backLabel="Back to homework"
+        />
       </PageContainer>
     );
-  }
+
+  const mcq = hw.type === "mcq";
+  const overdue = !!hw.due_at && Date.parse(hw.due_at) < now;
+  const pct = enrolled ? Math.round((hw.attempt_count / enrolled) * 100) : null;
 
   return (
     <PageContainer>
-      <Button
-        type="text"
-        icon={<ArrowLeftOutlined />}
-        onClick={() => router.back()}
-        style={{ marginBottom: 12, paddingLeft: 0 }}
-      >
-        Back
-      </Button>
-
-      <Flex align="flex-start" justify="space-between" gap={12} wrap style={{ marginBottom: 20 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 48,
-              height: 48,
-              flexShrink: 0,
-              borderRadius: 14,
-              fontSize: 22,
-              color: "#fff",
-              background: "linear-gradient(135deg, #818cf8 0%, #6366f1 100%)",
-              boxShadow: "0 10px 22px -10px #6366f1",
-            }}
-          >
-            <SolutionOutlined />
-          </span>
-          <div style={{ minWidth: 0 }}>
-            <Title level={3} style={{ margin: 0 }} ellipsis>
-              {hw.title}
-            </Title>
-            <Space size={[6, 6]} wrap style={{ marginTop: 4 }}>
-              {hw.batch_name ? <Tag>{hw.batch_name}</Tag> : null}
-              <Tag color={hw.type === "mcq" ? "purple" : "blue"}>
-                {hw.type === "mcq" ? "MCQ" : "PDF / Image"}
-              </Tag>
-              <Tag color={hw.is_published ? "green" : "default"}>
-                {hw.is_published ? "Published" : "Draft"}
-              </Tag>
-            </Space>
-          </div>
-        </div>
-        <Popconfirm
-          title="Delete this homework?"
-          description="If any student has done it, it is archived (history kept) instead."
-          okText="Delete"
-          okButtonProps={{ danger: true, loading: deleting }}
-          onConfirm={handleDelete}
-        >
-          <Button danger icon={<DeleteOutlined />}>
+      <DetailHeader
+        crumbs={[{ label: "Homework", href: "/admin/homework" }, { label: hw.title }]}
+        icon={mcq ? <SolutionOutlined /> : <FilePdfOutlined />}
+        from={mcq ? "#a78bfa" : "#38bdf8"}
+        to={mcq ? "#7c3aed" : "#0284c7"}
+        title={hw.title}
+        tags={
+          <>
+            <HomeworkStatusTag published={hw.is_published} />
+            <Tag color={mcq ? "purple" : "blue"} style={{ marginInlineEnd: 0 }}>
+              {mcq ? "MCQ" : "PDF / Image"}
+            </Tag>
+            {hw.batch_name && <Tag style={{ marginInlineEnd: 0 }}>{hw.batch_name}</Tag>}
+          </>
+        }
+        meta={
+          <>
+            {hw.due_at ? (
+              <Text type={overdue ? "danger" : "secondary"} style={{ fontSize: 13 }}>
+                Due {fmtDate(hw.due_at)}
+                {overdue ? " (overdue)" : ""}
+              </Text>
+            ) : (
+              "No deadline"
+            )}
+          </>
+        }
+        actions={
+          <Button danger icon={<DeleteOutlined />} onClick={confirmDelete}>
             Delete
           </Button>
-        </Popconfirm>
-      </Flex>
+        }
+      />
 
-      <Card style={{ marginBottom: 16, borderRadius: 14 }}>
-        <Descriptions column={{ xs: 1, sm: 2 }} size="small">
-          <Descriptions.Item label="Due">
-            {hw.due_at ? new Date(hw.due_at).toLocaleString() : "No deadline"}
-          </Descriptions.Item>
-          <Descriptions.Item label="Completions">{hw.attempt_count}</Descriptions.Item>
-          {hw.type === "mcq" ? (
-            <>
-              <Descriptions.Item label="Questions">
-                {hw.questions.length}
-                {hw.total_questions ? ` / ${hw.total_questions}` : ""}
-              </Descriptions.Item>
-              <Descriptions.Item label="Marking">
-                +{hw.marks_per_question} correct
-                {hw.negative_marking ? ` · −${hw.negative_marking} wrong` : ""}
-              </Descriptions.Item>
-            </>
+      <KpiRow>
+        {[
+          <KpiTile
+            key="done"
+            label="Students done"
+            value={hw.attempt_count}
+            suffix={enrolled != null ? `/ ${enrolled}` : undefined}
+            meter={pct != null ? { percent: pct } : undefined}
+            note={pct != null ? `${pct}% of the batch` : undefined}
+          />,
+          <KpiTile
+            key="due"
+            label="Due"
+            value={hw.due_at ? new Date(hw.due_at).toLocaleDateString([], { day: "numeric", month: "short" }) : "—"}
+            note={dueInfo(hw.due_at, now)?.label ?? "No deadline"}
+          />,
+          mcq ? (
+            <KpiTile
+              key="q"
+              label="Questions"
+              value={hw.questions.length}
+              suffix={hw.total_questions ? `/ ${hw.total_questions}` : undefined}
+            />
           ) : (
-            <Descriptions.Item label="Files">{hw.files.length}</Descriptions.Item>
-          )}
-        </Descriptions>
-        {hw.description ? (
-          <Paragraph style={{ marginTop: 12, marginBottom: 0 }} type="secondary">
+            <KpiTile key="f" label="Files" value={hw.files.length} />
+          ),
+          mcq ? (
+            <KpiTile
+              key="m"
+              label="Marking"
+              value={`+${hw.marks_per_question}`}
+              note={hw.negative_marking ? `−${hw.negative_marking} per wrong answer` : "No negative marking"}
+            />
+          ) : (
+            <KpiTile key="t" label="Type" value="Read & mark done" />
+          ),
+        ]}
+      </KpiRow>
+
+      {hw.description ? (
+        <Card title="Instructions" style={{ marginBottom: 16 }}>
+          <Paragraph style={{ margin: 0, whiteSpace: "pre-line" }} ellipsis={{ rows: 6, expandable: true, symbol: "more" }}>
             {hw.description}
           </Paragraph>
-        ) : null}
-      </Card>
+        </Card>
+      ) : null}
 
-      {hw.type === "file" ? (
-        <Card title="Files" style={{ borderRadius: 14 }}>
-          {hw.files.length === 0 ? (
-            <Empty description="No files attached." />
+      {mcq ? (
+        <Card title={`Questions (${hw.questions.length})`} styles={{ body: { padding: hw.questions.length ? 12 : 24 } }}>
+          {hw.questions.length === 0 ? (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No questions." />
           ) : (
-            <List
-              dataSource={hw.files}
-              rowKey="id"
-              renderItem={(f) => (
-                <List.Item
-                  actions={[
-                    <Button
-                      key="view"
-                      type="link"
-                      size="small"
-                      icon={<EyeOutlined />}
-                      onClick={() => openFile(f.id, "view")}
-                    >
-                      View
-                    </Button>,
-                    <Button
-                      key="dl"
-                      type="link"
-                      size="small"
-                      icon={<DownloadOutlined />}
-                      onClick={() => openFile(f.id, "download")}
-                    >
-                      Download
-                    </Button>,
-                  ]}
-                >
-                  <List.Item.Meta
-                    avatar={
-                      isImageMime(f.mime_type) ? (
-                        <FileImageOutlined style={{ fontSize: 22, color: "#0ea5e9" }} />
-                      ) : (
-                        <FilePdfOutlined style={{ fontSize: 22, color: "#dc2626" }} />
-                      )
-                    }
-                    title={f.file_name}
-                    description={
-                      <Text type="secondary" style={{ fontSize: 12 }}>
-                        {formatFileSize(f.file_size)}
-                      </Text>
-                    }
-                  />
-                </List.Item>
-              )}
-            />
+            <Flex vertical gap={12}>
+              {hw.questions.map((q, i) => (
+                <QuestionView key={q.uid} q={q} number={i + 1} />
+              ))}
+            </Flex>
           )}
         </Card>
       ) : (
-        <Card title={`Questions (${hw.questions.length})`} style={{ borderRadius: 14 }}>
-          {hw.questions.length === 0 ? (
-            <Empty description="No questions." />
+        <Card title={`Files (${hw.files.length})`} styles={{ body: { padding: "4px 16px" } }}>
+          {hw.files.length === 0 ? (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No files attached." style={{ margin: "16px 0" }} />
           ) : (
-            <Space direction="vertical" size={16} style={{ width: "100%" }}>
-              {hw.questions.map((q, i) => (
-                <div key={q.uid}>
-                  <Flex align="flex-start" gap={8} wrap>
-                    <Text strong>{i + 1}.</Text>
-                    <QuestionContent value={q.text} style={{ flex: 1, minWidth: 0, fontWeight: 600 }} />
-                    {q.difficulty ? (
-                      <Tag color={DIFFICULTY_COLORS[q.difficulty] ?? "default"}>{q.difficulty}</Tag>
-                    ) : null}
-                  </Flex>
-                  <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-                    {q.options.map((o) => {
-                      const correct = o.key === q.correctOptionKey;
-                      return (
-                        <div
-                          key={o.key}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 8,
-                            padding: "6px 10px",
-                            borderRadius: 8,
-                            background: correct ? "rgba(34,197,94,0.12)" : "transparent",
-                            border: correct
-                              ? "1px solid rgba(34,197,94,0.4)"
-                              : "1px solid transparent",
-                          }}
-                        >
-                          <Text strong={correct} style={{ minWidth: 18 }}>
-                            {o.key}.
-                          </Text>
-                          <Text style={{ flex: 1 }}>{o.text}</Text>
-                          {correct ? <CheckCircleFilled style={{ color: "#22c55e" }} /> : null}
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {q.explanation ? (
-                    <div style={{ fontSize: 12.5, marginTop: 8, color: "var(--muted-foreground)" }}>
-                      <Text strong style={{ fontSize: 12.5 }}>
-                        Explanation:{" "}
-                      </Text>
-                      <QuestionContent value={q.explanation} style={{ display: "inline" }} />
-                    </div>
-                  ) : null}
-                </div>
-              ))}
-            </Space>
+            hw.files.map((f) => (
+              <FileRow
+                key={f.id}
+                name={f.file_name}
+                mime={f.mime_type}
+                size={f.file_size}
+                onView={() => openFile(f.id, "view")}
+                onDownload={() => openFile(f.id, "download")}
+              />
+            ))
           )}
         </Card>
       )}

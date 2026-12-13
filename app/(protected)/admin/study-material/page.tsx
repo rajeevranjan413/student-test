@@ -10,23 +10,16 @@ import {
   Flex,
   Form,
   Input,
-  List,
   Modal,
-  Popconfirm,
   Progress,
   Select,
   Space,
-  Spin,
   Typography,
   Upload,
 } from "antd";
 import type { UploadFile } from "antd/es/upload/interface";
 import {
   DeleteOutlined,
-  DownloadOutlined,
-  EyeOutlined,
-  FileImageOutlined,
-  FilePdfOutlined,
   FolderOpenOutlined,
   PlusOutlined,
   ReadOutlined,
@@ -37,20 +30,20 @@ import { PageContainer } from "@/components/layout/PageContainer";
 import { BatchPicker } from "@/components/admin/BatchPicker";
 import { DrillHeader } from "@/components/admin/DrillHeader";
 import { useDrillStack } from "@/components/admin/useDrillStack";
+import { AdminPageHeader, CardGridSkeleton, adminTile, fmtDateTime } from "@/components/admin/ui";
+import { FileRow, confirmDanger } from "@/components/admin/detail";
 import {
   ACCEPT_ATTR,
   MAX_FILE_BYTES,
   MAX_FILE_LABEL,
   MAX_FILES_PER_ITEM,
-  formatFileSize,
   isAcceptedFile,
-  isImageMime,
   type StudyMaterial,
   type Subject,
 } from "@/utils/studyMaterial";
 import { uploadFilesDirect } from "@/utils/uploadClient";
 
-const { Title, Text } = Typography;
+const { Text, Paragraph } = Typography;
 
 type Batch = {
   id: string;
@@ -74,7 +67,7 @@ const ACCENT_TO = "#0891b2";
  * it belongs; the batch and subject grids are navigation-only.
  */
 export default function AdminStudyMaterialPage() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const router = useRouter();
   const [batches, setBatches] = useState<Batch[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -306,39 +299,13 @@ export default function AdminStudyMaterialPage() {
   if (current.mode === "batches") {
     return (
       <PageContainer>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 14,
-            flexWrap: "wrap",
-            marginBottom: 24,
-          }}
-        >
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 48,
-              height: 48,
-              flexShrink: 0,
-              borderRadius: 14,
-              fontSize: 22,
-              color: "#fff",
-              background: `linear-gradient(135deg, ${ACCENT_FROM} 0%, ${ACCENT_TO} 100%)`,
-              boxShadow: `0 10px 22px -10px ${ACCENT_TO}`,
-            }}
-          >
-            <ReadOutlined />
-          </span>
-          <div>
-            <Title level={3} style={{ margin: 0 }}>
-              Study Material
-            </Title>
-            <Text type="secondary">Pick a batch to manage its subjects &amp; notes</Text>
-          </div>
-        </div>
+        <AdminPageHeader
+          icon={<ReadOutlined />}
+          title="Study Material"
+          subtitle="Pick a batch to manage its subjects & notes"
+          from={ACCENT_FROM}
+          to={ACCENT_TO}
+        />
 
         <BatchPicker
           batches={batchCards}
@@ -391,9 +358,7 @@ export default function AdminStudyMaterialPage() {
         />
 
         {loading ? (
-          <div style={{ display: "flex", justifyContent: "center", padding: 48 }}>
-            <Spin />
-          </div>
+          <CardGridSkeleton count={6} min={240} />
         ) : batchSubjects.length === 0 ? (
           <Card>
             <Empty description="No subjects in this batch yet.">
@@ -413,7 +378,7 @@ export default function AdminStudyMaterialPage() {
             style={{
               display: "grid",
               gap: 16,
-              gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 240px), 1fr))",
             }}
           >
             {batchSubjects.map((s) => {
@@ -436,7 +401,9 @@ export default function AdminStudyMaterialPage() {
                   }
                 >
                   <Flex align="center" gap={12}>
-                    <FolderOpenOutlined style={{ fontSize: 26, color: ACCENT_TO }} />
+                    <span style={adminTile(ACCENT_FROM, ACCENT_TO, 44)}>
+                      <FolderOpenOutlined />
+                    </span>
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <Text strong ellipsis style={{ display: "block", fontSize: 15.5 }}>
                         {s.name}
@@ -445,7 +412,7 @@ export default function AdminStudyMaterialPage() {
                         {count} note{count === 1 ? "" : "s"}
                       </Text>
                     </div>
-                    <RightOutlined style={{ color: "rgba(148,163,184,0.9)", fontSize: 13 }} />
+                    <RightOutlined style={{ color: "var(--muted-foreground)", fontSize: 13 }} />
                   </Flex>
                 </Card>
               );
@@ -509,25 +476,27 @@ export default function AdminStudyMaterialPage() {
             >
               Add notes
             </Button>
-            <Popconfirm
-              title="Delete this subject?"
-              description="All its notes and files will be permanently removed."
-              okText="Delete"
-              okButtonProps={{ danger: true, loading: busyId === current.subjectId }}
-              onConfirm={() => handleDeleteSubject(current.subjectId)}
+            <Button
+              danger
+              icon={<DeleteOutlined />}
+              loading={busyId === current.subjectId}
+              onClick={() =>
+                confirmDanger(modal, {
+                  title: `Delete the "${current.subjectName}" subject?`,
+                  content: "All its notes and files will be permanently removed. This can't be undone.",
+                  okText: "Delete",
+                  onOk: () => handleDeleteSubject(current.subjectId),
+                })
+              }
             >
-              <Button danger icon={<DeleteOutlined />}>
-                Delete subject
-              </Button>
-            </Popconfirm>
+              Delete subject
+            </Button>
           </Space>
         }
       />
 
       {loading ? (
-        <div style={{ display: "flex", justifyContent: "center", padding: 48 }}>
-          <Spin />
-        </div>
+        <CardGridSkeleton count={3} min={480} />
       ) : notes.length === 0 ? (
         <Card>
           <Empty description="No notes in this subject yet.">
@@ -544,86 +513,63 @@ export default function AdminStudyMaterialPage() {
           </Empty>
         </Card>
       ) : (
-        <Card style={{ borderRadius: 14 }}>
-          <List
-            dataSource={notes}
-            rowKey="id"
-            renderItem={(m) => {
-              const first = m.files[0];
-              return (
-                <List.Item
-                  actions={[
-                    <Popconfirm
-                      key="del"
-                      title="Delete this note?"
-                      okText="Delete"
-                      okButtonProps={{ danger: true, loading: busyId === m.id }}
-                      onConfirm={() => handleDeleteNote(m)}
-                    >
-                      <Button type="link" size="small" danger icon={<DeleteOutlined />}>
-                        Delete
-                      </Button>
-                    </Popconfirm>,
-                  ]}
+        <Flex vertical gap={12}>
+          {notes.map((m) => (
+            <Card
+              key={m.id}
+              title={m.title}
+              styles={{ body: { padding: "4px 16px 12px" } }}
+              extra={
+                <Button
+                  type="text"
+                  danger
+                  size="small"
+                  icon={<DeleteOutlined />}
+                  loading={busyId === m.id}
+                  onClick={() =>
+                    confirmDanger(modal, {
+                      title: `Delete "${m.title}"?`,
+                      content: "The note and its files are permanently removed for students too.",
+                      okText: "Delete",
+                      onOk: () => handleDeleteNote(m),
+                    })
+                  }
                 >
-                  <List.Item.Meta
-                    avatar={
-                      isImageMime(first?.mime_type) ? (
-                        <FileImageOutlined style={{ fontSize: 22, color: "#0ea5e9" }} />
-                      ) : (
-                        <FilePdfOutlined style={{ fontSize: 22, color: "#dc2626" }} />
-                      )
-                    }
-                    title={m.title}
-                    description={
-                      <div>
-                        {m.description ? (
-                          <Text type="secondary" style={{ fontSize: 12.5, display: "block" }}>
-                            {m.description}
-                          </Text>
-                        ) : null}
-                        <Space direction="vertical" size={4} style={{ marginTop: 6, width: "100%" }}>
-                          {m.files.length === 0 ? (
-                            <Text type="secondary" style={{ fontSize: 12 }}>
-                              No files.
-                            </Text>
-                          ) : (
-                            m.files.map((f) => (
-                              <Flex key={f.id} align="center" gap={8} wrap>
-                                <Text style={{ fontSize: 12.5 }} ellipsis>
-                                  {f.file_name}
-                                </Text>
-                                <Text type="secondary" style={{ fontSize: 11.5 }}>
-                                  {formatFileSize(f.file_size)}
-                                </Text>
-                                <Button
-                                  type="link"
-                                  size="small"
-                                  icon={<EyeOutlined />}
-                                  onClick={() => openFile(m.id, f.id, "view")}
-                                >
-                                  View
-                                </Button>
-                                <Button
-                                  type="link"
-                                  size="small"
-                                  icon={<DownloadOutlined />}
-                                  onClick={() => openFile(m.id, f.id, "download")}
-                                >
-                                  Download
-                                </Button>
-                              </Flex>
-                            ))
-                          )}
-                        </Space>
-                      </div>
-                    }
+                  Delete
+                </Button>
+              }
+            >
+              <Text type="secondary" style={{ display: "block", fontSize: 12, marginTop: 8 }}>
+                Added {fmtDateTime(m.created_at)} · {m.files.length} file{m.files.length === 1 ? "" : "s"}
+              </Text>
+              {m.description ? (
+                <Paragraph
+                  type="secondary"
+                  style={{ margin: "6px 0 0", whiteSpace: "pre-line" }}
+                  ellipsis={{ rows: 3, expandable: true, symbol: "more" }}
+                >
+                  {m.description}
+                </Paragraph>
+              ) : null}
+              {m.files.length === 0 ? (
+                <Text type="secondary" style={{ display: "block", marginTop: 8 }}>
+                  No files.
+                </Text>
+              ) : (
+                m.files.map((f) => (
+                  <FileRow
+                    key={f.id}
+                    name={f.file_name}
+                    mime={f.mime_type}
+                    size={f.file_size}
+                    onView={() => openFile(m.id, f.id, "view")}
+                    onDownload={() => openFile(m.id, f.id, "download")}
                   />
-                </List.Item>
-              );
-            }}
-          />
-        </Card>
+                ))
+              )}
+            </Card>
+          ))}
+        </Flex>
       )}
 
       {/* Add notes */}

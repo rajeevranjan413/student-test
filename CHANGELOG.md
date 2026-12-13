@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 2026-12-13 — Consistent detail pages; simpler AI question creation
+
+- **Admin UI audit:** every admin list and detail page now uses the shared headers,
+  skeletons, error/Retry states and one confirm-dialog style. Study Material (subjects +
+  notes), Edit test, Edit/New batch and the student detail header were brought in line.
+
+- **Detail pages (F27):** homework, test and batch detail now match the student detail —
+  breadcrumb, header card with actions, KPI tiles (meters, numbers in text colour), one
+  confirm-dialog style, skeletons and Retry. Test results get search + filter tabs and
+  phone cards; batch detail gets avatar rows with Call/Email, an add-student picker and a
+  tests list with **New test** for that batch. Shared kit: `components/admin/detail.tsx`.
+- **AI questions (D53, replaces D51's extra controls):** back to a simple form — photos
+  (optional), **How many questions?** and one large **Instructions for the AI** box where
+  you write the exam, level, language, topic or "copy these printed MCQs". You can now
+  generate from **the prompt alone**, photos alone, or both. The server prompt adapts:
+  your instructions first; printed MCQs are copied exactly; otherwise new questions are
+  written. "Check answer" tags, JSON output and no-repeat list are kept.
+
 ## 2026-12-13 — Smarter AI question generation (exam-aware, printed-MCQ copying)
 
 - "Make questions from a photo" now asks **What's in the photo?**

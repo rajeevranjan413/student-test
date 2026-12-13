@@ -43,6 +43,7 @@ Feature index:
 | F24 | Admin student detail refresh + shared student kit | ✅ |
 | F25 | Website photos setting (home hero + gallery) | ✅ |
 | F26 | Leaderboard (Ranks) refresh, consistent with the student panel | ✅ |
+| F27 | Consistent admin detail pages (homework · test · batch) | ✅ |
 
 ---
 
@@ -188,8 +189,8 @@ same shape as homework, shared parts in `components/admin/create/*`):
    into N independent tests, D33), *when it opens*, *how long students get*, *how many
    questions*; an optional **Marking** section (marks per correct answer, marks cut per
    wrong answer, pass marks) with a live "total marks" line.
-2. **Questions** — one `QuestionBuilder`: two big choices, **Make questions from a
-   photo (AI)** or **Write a question**. AI drafts land in **"Check these"** with
+2. **Questions** — one `QuestionBuilder`: two big choices, **Make questions with AI**
+   (from photos and/or a written prompt — D53) or **Write a question**. AI drafts land in **"Check these"** with
    **Keep / Edit / Remove** (+ "Keep all"); written questions are ready immediately.
    A progress line shows "X of Y questions ready". Only ready questions are saved.
    **Adding photos (D49):** one **Add photo** button opens a popup with two choices —
@@ -289,25 +290,23 @@ MCQ editor as the wizard).
 
 **Goal:** image(s) + count + extra prompt → validated structured MCQs.
 
-**Two photo modes + exam targeting (D51):** the builder first asks **"What's in the
-photo?"** —
-- **Notes / a topic** (`mode=concept`): the AI *writes new* questions from the concept,
-  pitched at the chosen **exam** (`exam`, one of `utils/examProfiles.ts` — Railway Group
-  D, RRB NTPC, SSC GD, SSC CGL/CHSL/MTS, Bank PO/Clerk, BSSC, Bihar Police Constable,
-  Bihar Daroga/SI, Defence/Agniveer, UP/Jharkhand Police, or General), a **difficulty**
-  (`easy` | `mixed` | `hard`), a **language** (`en` | `hi` | `as_photo`), a count (1–20)
-  and optional focus. Each exam profile (level, typical topics, question style) is put
-  into the prompt so questions follow that exam's pattern.
-- **Printed MCQs** (`mode=extract`): the AI *transcribes* every MCQ in the photo exactly
-  (no new questions), maps options to A–D, uses an answer marked in the photo when there
-  is one, otherwise solves it, and returns `answerFromImage` per question. Up to 30.
-- Already-added question texts are sent as `avoid` (≤ 40) so new ones don't repeat.
+**Simple form, detailed teacher prompt (D53, supersedes D51's extra controls):** the
+builder card **"Make questions with AI"** has just three things — **photos (optional)**,
+**How many questions?** and one large **instructions** box where the teacher writes
+everything (exam, level, language, topic, "these are printed MCQs — copy them", …). It
+can generate from **photos, from the instructions alone, or both** (at least one is
+required).
+- The server uses one adaptive prompt: the teacher's instructions take priority; if a
+  photo already holds complete MCQs (and the teacher didn't ask otherwise) they are
+  **transcribed exactly** (answer from the photo, else solved, with `answerFromImage`);
+  otherwise new questions are **written from the photo's content**; with no photo they
+  are written **from the instructions alone**.
 - Quality rules in the prompt: one unambiguous correct answer; plausible same-type
   distractors; no "all/none of the above"; factually correct; numeric options computed;
-  1–2 line explanation; for concept mode, stay grounded in the photo's content.
-- The model is asked for JSON directly (`responseMimeType: application/json`);
-  temperature 0.1 for extraction, 0.6 for writing.
-- Review list: AI-solved extracted questions get a **"Check answer"** tag; answers read
+  1–2 line explanation; plain maths.
+- JSON output (`responseMimeType: application/json`); already-added question texts are
+  sent as `avoid` (≤ 40) so new ones don't repeat.
+- Review list: AI-solved transcribed questions get a **"Check answer"** tag; answers read
   from the photo get **"Answer from photo"**.
 
 **Rules:** teacher-only; `multipart/form-data`; model `gemini-2.0-flash`
@@ -836,7 +835,14 @@ supersedes D27's Supabase/Cloudinary).
   file count) with a breadcrumb/back to the batch grid. A homework card opens the
   **new** homework **detail hub** **`/admin/homework/[id]`** (full info + MCQ
   questions or attached files) — the **only** place a homework is **viewed/downloaded
-  or deleted** (the lists carry no destructive actions). **Create homework** launches
+  or deleted** (the lists carry no destructive actions). *Refreshed for consistency
+  (D52):* breadcrumb **Homework › title**; a header card (type tile matching the list,
+  shared status tag, type, batch, "created … · due …" with overdue in red) with
+  **Delete** behind a confirm dialog; KPI tiles — **Students done** (x / enrolled with a
+  completion meter; enrolled count from `GET /api/batches`), **Due**, **Questions** or
+  **Files**, **Marking** (MCQ) — numbers in text colour; questions rendered like the
+  student review (theme-token answer highlight + explanation box); files as rows with
+  View / Download; skeleton loading and Retry / Back on errors. **Create homework** launches
   **`/admin/homework/new`** (batch prefilled when created from inside a batch).
   **`/admin/homework/new`** is the create screen — a **3-step wizard** matching tests (2026-12 UX
   pass): **1 Details** (first: *what kind* — "Questions (MCQ)" vs "Notes / worksheet
@@ -1610,7 +1616,53 @@ quietly and nothing is highlighted.
 
 ---
 
+## F27 — Consistent admin detail pages (homework · test · batch)  ✅
+
+**Goal:** every admin detail page shares one structure and look, matching the student
+detail (F24). Presentational only — reuses `GET /api/homework/[id]`,
+`GET /api/tests/[id]/results`, `GET/DELETE /api/batches/[id]`,
+`POST/DELETE /api/batches/[id]/students`, `GET /api/batches`. Rationale in `DECISIONS.md D52`.
+
+**Shared kit `components/admin/detail.tsx`:** `DetailHeader` (breadcrumb, gradient type
+tile, title, tags, meta line, actions — full-width on phones), `KpiTile` (label, value in
+text colour, optional same-hue meter + note), `DetailSkeleton`, `DetailError` (Retry +
+Back), `confirmDanger` (one confirm-dialog style for delete / archive / remove),
+`OutcomeTag` + `ScoreMeter` (moved here; also used by the student detail), `QuestionView`
+(question + options with theme-token correct highlight + explanation box) and `FileRow`
+(type tile, name, size, View / Download).
+
+**Pages:**
+- **Homework (`/admin/homework/[id]`)** — header (type tile, status, type, batch, "created ·
+  due"), Delete; KPIs: Students done (x / enrolled + meter), Due, Questions/Files,
+  Marking; questions via `QuestionView`; files via `FileRow`.
+- **Test (`/admin/quizzes/[id]`)** — header (status + phase tags with icons, batch ·
+  schedule · duration · questions · marking), Edit / Delete; KPIs: Enrolled, Submitted
+  (meter + on time · late), Missed, Average score (meter); results with search + filter
+  tabs (All / Submitted / Late / Missed / Not done) — table on desktop (student links to
+  their page, score meter, Pass/Fail), cards on phones.
+- **Admin UI audit (all list + detail pages):** Study Material uses `AdminPageHeader`,
+  skeletons, gradient folder tiles, notes as cards with `FileRow`, and `confirmDanger`
+  for deleting a subject or note; Edit test / Edit batch / New batch get breadcrumbs, the
+  shared header and `DetailSkeleton` / `DetailError`; the student detail uses
+  `DetailHeader` (with `media` = avatar, `footer` = Call/Email); theme tokens replace the
+  last hard-coded chevron colours. No admin page uses a bare spinner or Popconfirm.
+- **Batch (`/admin/batches/[id]`)** — header (timing, exam, status), Edit / Archive; KPIs:
+  Students, Tests (published / total), Next test; Details card; **Students** list (avatar,
+  name → student page, contact, Remove with confirm, add-student picker, search); **Tests**
+  list (status, schedule → test page, **New test** preselecting this batch).
+
+**Acceptance:**
+- [x] The three detail pages share header, KPI tiles, confirm dialogs, loading/error states.
+- [x] Results/students/tests lists are searchable or filterable and work on phones.
+- [x] `tsc --noEmit`, eslint (changed files), `next build` pass.
+
+**Code:** `components/admin/detail.tsx`, `app/(protected)/admin/homework/[id]/page.tsx`,
+`app/(protected)/admin/quizzes/[id]/page.tsx`, `app/(protected)/admin/batches/[id]/page.tsx`,
+`app/(protected)/admin/students/[id]/page.tsx` (uses the shared outcome tag / meter).
+
+---
+
 ## Build order (remaining)
 
 Seed data + full verification pass.
-(F2/F3/F4/F5/F6/F7/F8/F9/F10/F12/F13/F14/F16–F26 done; F15 in progress.)
+(F2/F3/F4/F5/F6/F7/F8/F9/F10/F12/F13/F14/F16–F27 done; F15 in progress.)

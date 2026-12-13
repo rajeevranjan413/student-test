@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Alert,
-  Breadcrumb,
   Button,
   Card,
   Col,
@@ -19,7 +18,6 @@ import {
   Segmented,
   Skeleton,
   Table,
-  Tag,
   Typography,
   theme,
 } from "antd";
@@ -27,15 +25,11 @@ import type { ColumnsType } from "antd/es/table";
 import {
   CheckCircleFilled,
   CheckOutlined,
-  ClockCircleFilled,
   CloseCircleFilled,
   EditOutlined,
-  ExclamationCircleFilled,
-  MinusCircleFilled,
   MoreOutlined,
   ReloadOutlined,
   RightOutlined,
-  SyncOutlined,
 } from "@ant-design/icons";
 import { SetPasswordModal, StudentEditModal } from "@/components/admin/StudentEditModal";
 import {
@@ -48,13 +42,21 @@ import {
   type StudentLike,
 } from "@/components/admin/students";
 import { fromNow } from "@/components/admin/ui";
+import {
+  DetailHeader,
+  OutcomeTag,
+  PassTag,
+  ScoreMeter,
+  inHistoryFilter,
+  type HistoryFilter,
+  type Outcome,
+} from "@/components/admin/detail";
 import { useNow } from "@/components/student/useNow";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { formatBatchTiming } from "@/utils/batch";
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
-type Outcome = "on_time" | "late" | "in_progress" | "expired" | "missed" | "pending";
 
 type HistoryRow = {
   test_id: string;
@@ -96,27 +98,9 @@ type Payload = {
   };
 };
 
-// Status always ships with an icon + label (never colour alone).
-const OUTCOME: Record<Outcome, { color: string; label: string; icon: React.ReactNode }> = {
-  on_time: { color: "green", label: "On time", icon: <CheckCircleFilled /> },
-  late: { color: "orange", label: "Late", icon: <ClockCircleFilled /> },
-  in_progress: { color: "blue", label: "In progress", icon: <SyncOutlined /> },
-  expired: { color: "orange", label: "Not submitted", icon: <ExclamationCircleFilled /> },
-  missed: { color: "red", label: "Missed", icon: <CloseCircleFilled /> },
-  pending: { color: "default", label: "Not started", icon: <MinusCircleFilled /> },
-};
-
-type HistoryFilter = "all" | "submitted" | "late" | "missed" | "open";
-const inFilter = (r: HistoryRow, f: HistoryFilter) =>
-  f === "all"
-    ? true
-    : f === "submitted"
-      ? r.outcome === "on_time" || r.outcome === "late"
-      : f === "late"
-        ? r.outcome === "late"
-        : f === "missed"
-          ? r.outcome === "missed"
-          : r.outcome === "pending" || r.outcome === "in_progress" || r.outcome === "expired";
+// Outcome tag, pass tag, score meter and filters come from the shared detail kit (F27),
+// so a student's history and a test's results render identically.
+const inFilter = (r: HistoryRow, f: HistoryFilter) => inHistoryFilter(r.outcome, f);
 
 /**
  * Admin student detail (F5 / F19, refreshed in F24): profile header with contact +
@@ -177,41 +161,11 @@ export default function StudentDetailPage({ params }: { params: Promise<{ id: st
     null
   );
 
-  // Score meter: blue fill on a lighter blue track; red on light red when failed.
-  const scoreMeter = (r: HistoryRow, width?: number) =>
-    r.percent == null ? (
-      <Text type="secondary">—</Text>
-    ) : (
-      <Flex align="center" gap={8} style={{ minWidth: width ?? 150 }}>
-        <Progress
-          percent={Math.max(0, r.percent)}
-          showInfo={false}
-          size="small"
-          strokeColor={r.passed === false ? token.colorError : token.colorPrimary}
-          trailColor={r.passed === false ? token.colorErrorBg : token.colorPrimaryBg}
-          style={{ flex: 1, margin: 0 }}
-        />
-        <Text style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
-          {r.score}/{r.max_score}
-        </Text>
-      </Flex>
-    );
-
-  const outcomeTag = (o: Outcome) => (
-    <Tag color={OUTCOME[o].color} icon={OUTCOME[o].icon} style={{ marginInlineEnd: 0 }}>
-      {OUTCOME[o].label}
-    </Tag>
+  const scoreMeter = (r: HistoryRow, width?: number) => (
+    <ScoreMeter score={r.score} max={r.max_score} percent={r.percent} passed={r.passed} minWidth={width ?? 150} />
   );
-  const resultTag = (r: HistoryRow) =>
-    r.passed == null ? null : (
-      <Tag
-        color={r.passed ? "green" : "red"}
-        icon={r.passed ? <CheckCircleFilled /> : <CloseCircleFilled />}
-        style={{ marginInlineEnd: 0 }}
-      >
-        {r.passed ? "Pass" : "Fail"}
-      </Tag>
-    );
+  const outcomeTag = (o: Outcome) => <OutcomeTag outcome={o} />;
+  const resultTag = (r: HistoryRow) => (r.passed == null ? null : <PassTag passed={r.passed} />);
 
   const columns: ColumnsType<HistoryRow> = [
     {
@@ -333,45 +287,30 @@ export default function StudentDetailPage({ params }: { params: Promise<{ id: st
       <Text type="secondary" style={{ fontSize: 13 }}>
         {label}
       </Text>
-      <div style={{ fontSize: 28, fontWeight: 700, lineHeight: 1.2, letterSpacing: "-0.02em" }}>{value}</div>
+      <div style={{ fontSize: 26, fontWeight: 700, lineHeight: 1.2, letterSpacing: "-0.02em" }}>{value}</div>
       {extra}
     </Card>
   );
 
   return (
     <PageContainer>
-      <Breadcrumb
-        style={{ marginBottom: 12 }}
-        items={[
-          { title: <Link href="/admin/students">Students</Link> },
-          { title: student.full_name ?? "Student" },
-        ]}
+      <DetailHeader
+        crumbs={[{ label: "Students", href: "/admin/students" }, { label: student.full_name ?? "Student" }]}
+        icon={null}
+        from="#a78bfa"
+        to="#7c3aed"
+        media={<StudentAvatar student={student} size={isDesktop ? 76 : 60} />}
+        title={student.full_name ?? "Student"}
+        tags={<StudentStatusTags student={student} />}
+        meta={
+          <>
+            {pending ? "Requested" : "Joined"} {fromNow(student.created_at, now)} · last test{" "}
+            {fromNow(lastTest, now).toLowerCase()}
+          </>
+        }
+        actions={actions}
+        footer={<ContactButtons phone={student.phone} email={student.email} size="middle" />}
       />
-
-      {/* Profile header */}
-      <Card style={{ marginBottom: 16 }} styles={{ body: { padding: "clamp(16px, 3vw, 24px)" } }}>
-        <Flex gap={16} align={isDesktop ? "center" : "flex-start"} wrap justify="space-between">
-          <Flex gap={16} align="center" style={{ minWidth: 0, flex: "1 1 320px" }}>
-            <StudentAvatar student={student} size={isDesktop ? 76 : 60} />
-            <div style={{ minWidth: 0 }}>
-              <Title level={3} style={{ margin: 0 }} ellipsis>
-                {student.full_name ?? "Student"}
-              </Title>
-              <Flex gap={6} wrap style={{ margin: "6px 0" }}>
-                <StudentStatusTags student={student} />
-              </Flex>
-              <Text type="secondary" style={{ fontSize: 13 }}>
-                {pending ? "Requested" : "Joined"} {fromNow(student.created_at, now)} · last test{" "}
-                {fromNow(lastTest, now).toLowerCase()}
-              </Text>
-            </div>
-          </Flex>
-          {actions}
-        </Flex>
-        <div style={{ marginTop: 14 }}>
-          <ContactButtons phone={student.phone} email={student.email} size="middle" />
-        </div>
-      </Card>
 
       {pending && (
         <Alert

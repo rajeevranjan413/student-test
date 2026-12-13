@@ -2,8 +2,10 @@
 
 import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { App, Button, Card, Empty, Form, Skeleton } from "antd";
-import { ArrowLeftOutlined, EditOutlined } from "@ant-design/icons";
+import Link from "next/link";
+import { App, Breadcrumb, Card, Form, Skeleton } from "antd";
+import { EditOutlined } from "@ant-design/icons";
+import { DetailError } from "@/components/admin/detail";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { BatchForm, type BatchFormValues } from "@/components/admin/BatchForm";
 import { AdminPageHeader } from "@/components/admin/ui";
@@ -21,6 +23,7 @@ export default function EditBatchPage({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [batchName, setBatchName] = useState("");
 
   useEffect(() => {
     (async () => {
@@ -33,6 +36,7 @@ export default function EditBatchPage({
           return;
         }
         const b = await res.json();
+        setBatchName(b.name ?? "");
         form.setFieldsValue({
           name: b.name ?? "",
           start_time: toTimeInputValue(b.start_time),
@@ -77,22 +81,27 @@ export default function EditBatchPage({
 
   if (error)
     return (
-      <PageContainer max={640}>
-        <Button
-          icon={<ArrowLeftOutlined />}
-          onClick={() => router.push("/admin/batches")}
-          style={{ marginBottom: 16 }}
-        >
-          Back to batches
-        </Button>
-        <Card>
-          <Empty description={error} />
-        </Card>
+      <PageContainer max={680}>
+        <DetailError
+          title="Couldn't open this batch"
+          message={error}
+          onRetry={() => window.location.reload()}
+          backHref="/admin/batches"
+          backLabel="Back to batches"
+        />
       </PageContainer>
     );
 
   return (
     <PageContainer max={680}>
+      <Breadcrumb
+        style={{ marginBottom: 12 }}
+        items={[
+          { title: <Link href="/admin/batches">Batches</Link> },
+          { title: <Link href={`/admin/batches/${id}`}>{batchName || "Batch"}</Link> },
+          { title: "Edit" },
+        ]}
+      />
       <AdminPageHeader
         icon={<EditOutlined />}
         title="Edit batch"
