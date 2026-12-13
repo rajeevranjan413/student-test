@@ -1179,3 +1179,42 @@ the two Students screens consistent.
 - **Meters, not charts:** completion and average score are single ratios → meters with a
   same-hue lighter track. No trend chart — too few points per student to earn one.
 - **History rows link to the test results page** so the teacher can jump to context.
+
+## D45 — Website photos are admin settings, streamed through a referenced-only public route (F25) — DONE
+
+**Context (maintainer request, 2026-12-13):** let the admin change the home page hero
+and gallery photos.
+
+**Decisions:**
+- **Store as two `app_settings` keys** (`site_hero` = `{ main, inset }`, `site_gallery` =
+  `{ items }`, each item `{ key, alt, w, h }`), like the F17 banners. Unset slot → the
+  bundled photo, so the page never looks broken.
+- **Public serving without exposing the bucket:** R2 stays private. A public route
+  streams only objects **currently referenced** by those settings, under the
+  `settings/site/` prefix, with an immutable year-long cache (each upload has a fresh
+  uuid key, so replacing a photo changes its URL). Chosen over 60 s presigned URLs, which
+  would break a cached/ISR public page and defeat browser caching.
+- **The home page becomes ISR** (`revalidate = 300`) and the settings PUT calls
+  `revalidatePath("/")` for instant updates. Settings reads are wrapped so a missing DB
+  (build time) falls back to the bundled photos instead of failing the build.
+- **Resize in the browser** (≤ 2000 px JPEG) before upload, and record width/height so the
+  masonry gallery keeps correct aspect ratios. Custom photos render with
+  `next/image unoptimized` (they are already sized; the optimizer would re-fetch them).
+- **Limits:** 8 MB per photo, 12 gallery photos.
+
+## D46 — Ranks page joins the student design; "You" via the caller's own id (F26) — DONE
+
+**Context (maintainer request, 2026-12-13):** improve the rank page and make it
+consistent.
+
+**Decisions:**
+- **Reuse the student kit** (`StudentPageHeader`, `LoadError`, list-row style) so Ranks
+  reads like Tests/Homework; one row layout for phone and desktop instead of a table
+  (the old stacked-table mobile view buried the rank).
+- **Highlight "You" client-side** by comparing the public rows' `student_id` with the
+  caller's id from `GET /api/student/me` (now returns `id` — the caller's own, so no new
+  exposure). The public endpoint is untouched and still returns no avatars or contact.
+- **No profile photos on the public board** — initials with the same per-student colour
+  as the admin screens (`utils/people.ts`). Publishing pictures would be a privacy change.
+- Medals always carry a "1st/2nd/3rd" label; accuracy is a meter with a same-hue track;
+  points stay in text colour (dataviz rules, as D44).

@@ -15,16 +15,37 @@ import {
 } from "lucide-react";
 import { NCMark } from "@/components/layout/NCLogo";
 import { MarketingHeader } from "@/components/marketing/MarketingHeader";
+import { getSiteGallery, getSiteHero } from "@/utils/settings";
+import { DEFAULT_GALLERY, DEFAULT_HERO, toPhoto, type SitePhoto } from "@/utils/siteImages";
 
 /**
  * Public marketing home page (`/`). Visitors only — signed-in users are sent to
  * their dashboard by the proxy. Always LIGHT: it uses explicit light colours (not
  * the theme tokens) so a visitor's dark-mode preference never changes the brochure.
  *
- * Photos are curated, web-sized copies of the center's own pictures in
- * `public/home/site/` (originals in `public/org/`). To swap one, replace the file
- * and keep its name.
+ * The hero and gallery photos are admin-editable at /admin/settings (F25); unset slots
+ * fall back to the curated copies in `public/home/site/` (originals in `public/org/`).
+ * The page is ISR-cached (`revalidate` below) and the settings save revalidates it.
  */
+
+// Re-read the website photo settings at most every 5 minutes (saving them in admin
+// also revalidates "/" immediately).
+export const revalidate = 300;
+
+/** Website photos from settings, or the bundled defaults (also when the DB is
+ *  unreachable — e.g. at build time — so the page always renders). */
+async function loadSitePhotos(): Promise<{ main: SitePhoto; inset: SitePhoto; gallery: SitePhoto[] }> {
+  try {
+    const [hero, gallery] = await Promise.all([getSiteHero(), getSiteGallery()]);
+    return {
+      main: hero.main ? toPhoto(hero.main) : DEFAULT_HERO.main,
+      inset: hero.inset ? toPhoto(hero.inset) : DEFAULT_HERO.inset,
+      gallery: gallery.length > 0 ? gallery.map(toPhoto) : DEFAULT_GALLERY,
+    };
+  } catch {
+    return { main: DEFAULT_HERO.main, inset: DEFAULT_HERO.inset, gallery: DEFAULT_GALLERY };
+  }
+}
 
 const CENTER_NAME = "Neeraj Competitive Classes";
 const CENTER_MOTTO = "No game · No fame · Only aim";
@@ -50,17 +71,6 @@ const PROGRAMS = [
   { icon: ShieldCheck, title: "Bihar Police · Daroga · Defence", body: "Focused, high-yield preparation with regular tests and personal guidance." },
 ];
 
-const GALLERY = [
-  { src: "/home/site/classroom-full.jpg", w: 1600, h: 1200, alt: "A full classroom during a lecture" },
-  { src: "/home/site/officer-felicitation.jpg", w: 540, h: 1204, alt: "A police officer felicitating a selected student" },
-  { src: "/home/site/celebration.jpg", w: 1600, h: 1200, alt: "Students celebrating their results" },
-  { src: "/home/site/toppers-gift.jpg", w: 1200, h: 1600, alt: "Toppers honoured with garlands and gifts" },
-  { src: "/home/site/stage-group.jpg", w: 1600, h: 1200, alt: "Selected students with the faculty on stage" },
-  { src: "/home/site/classroom-hall.jpg", w: 1600, h: 1200, alt: "Students attending class in the main hall" },
-  { src: "/home/site/felicitation-day.jpg", w: 1280, h: 960, alt: "Felicitation day at the center" },
-  { src: "/home/site/award.jpg", w: 1200, h: 1600, alt: "Neeraj Sir presenting an award to a student" },
-];
-
 const btnPrimary =
   "inline-flex items-center justify-center gap-2 rounded-full bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:bg-blue-700";
 const btnGhost =
@@ -76,7 +86,8 @@ function SectionTitle({ eyebrow, title, body }: { eyebrow: string; title: string
   );
 }
 
-export default function HomePage() {
+export default async function HomePage() {
+  const { main, inset, gallery } = await loadSitePhotos();
   return (
     <main className="min-h-dvh bg-white text-slate-900" style={{ colorScheme: "light" }}>
       <MarketingHeader phone={CENTER_PHONE} tel={CENTER_TEL} />
@@ -118,17 +129,18 @@ export default function HomePage() {
           <div className="relative mx-auto w-full max-w-lg lg:max-w-none">
             <div className="relative aspect-[4/3] overflow-hidden rounded-[2rem] shadow-2xl shadow-blue-900/20 ring-1 ring-black/5">
               <Image
-                src="/home/site/toppers-garland.jpg"
-                alt="Selected students honoured with garlands at Neeraj Competitive Classes"
+                src={main.src}
+                alt={main.alt}
                 fill
                 priority
+                unoptimized={main.custom}
                 sizes="(min-width: 1024px) 560px, 100vw"
                 className="object-cover"
               />
             </div>
             <div className="absolute -bottom-8 -left-4 w-40 overflow-hidden rounded-2xl border-4 border-white shadow-xl sm:-left-8 sm:w-52">
               <div className="relative aspect-[16/10]">
-                <Image src="/home/site/police-honour.jpg" alt="A police officer honouring a student" fill sizes="208px" className="object-cover" />
+                <Image src={inset.src} alt={inset.alt} fill unoptimized={inset.custom} sizes="208px" className="object-cover" />
               </div>
             </div>
             <div className="absolute -right-3 -top-6 rounded-2xl bg-white px-4 py-3 shadow-xl ring-1 ring-black/5 sm:-right-6">
@@ -258,13 +270,14 @@ export default function HomePage() {
       <section id="gallery" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-20 sm:px-6">
         <SectionTitle eyebrow="Gallery" title="Life at the center" body="Classes, celebrations and proud moments." />
         <div className="mt-12 columns-2 gap-4 md:columns-3 [&>*]:mb-4">
-          {GALLERY.map((g) => (
+          {gallery.map((g) => (
             <div key={g.src} className="group overflow-hidden rounded-2xl ring-1 ring-black/5 break-inside-avoid">
               <Image
                 src={g.src}
                 alt={g.alt}
                 width={g.w}
                 height={g.h}
+                unoptimized={g.custom}
                 sizes="(min-width: 768px) 360px, 50vw"
                 className="h-auto w-full transition duration-500 group-hover:scale-105"
               />

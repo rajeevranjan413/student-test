@@ -41,6 +41,8 @@ Feature index:
 | F22 | Admin panel UX refresh (dashboard to-dos, search across batches, remembered drill-downs) | ✅ |
 | F23 | Admin Students page UX refresh (status chips, approve all, CSV, phone cards) | ✅ |
 | F24 | Admin student detail refresh + shared student kit | ✅ |
+| F25 | Website photos setting (home hero + gallery) | ✅ |
+| F26 | Leaderboard (Ranks) refresh, consistent with the student panel | ✅ |
 
 ---
 
@@ -1463,7 +1465,97 @@ stays one tap. The list (F23) is refactored onto it.
 
 ---
 
+## F25 — Website photos setting (home hero + gallery)  ✅
+
+**Goal:** the admin changes the public home page's **hero photos** and **gallery** from
+`/admin/settings`, without a code change or redeploy. Extends F17 (settings). Rationale
+in `DECISIONS.md D45`.
+
+**UI (antd, `/admin/settings`):**
+- **Website hero** card: two slots — **Main photo** (the big 4:3 picture) and **Corner
+  photo** (the small 16:10 inset). Each shows the current image (custom or the bundled
+  default), **Replace**, **Use default**, and an alt-text field.
+- **Website gallery** card: up to **12** photos in display order — thumbnail, alt text,
+  move up / down, remove; **Add photos**; **Reset to default gallery** (clears the list).
+- Photos are **resized in the browser** before upload (longest side ≤ 2000 px, JPEG
+  q≈0.85; width/height recorded) so the public page stays fast. Each card saves on its
+  own **Save** button; a short note says changes appear on the website within seconds.
+- The page header uses the shared `AdminPageHeader`; the existing **Student banners**
+  card is unchanged.
+
+**Public page (`/`):** a server component that reads the two settings (falls back to
+the bundled `public/home/site/*` photos per slot / for the whole gallery when unset or
+when the DB is unreachable, e.g. at build time). `revalidate = 300`, and saving these
+settings calls `revalidatePath("/")` so updates show immediately.
+
+**Serving (public, read-only):** `GET /api/public/site-images/[file]` streams a website
+photo from the private R2 bucket with `Cache-Control: public, max-age=31536000,
+immutable` (keys are unique per upload, so a replaced photo gets a new URL). It only
+serves a `settings/site/<uuid>.<ext>` object that is **currently referenced** by the
+hero or gallery setting — nothing else in the bucket is reachable.
+
+**Rules:**
+- Writes are teacher-only (`PUT /api/admin/settings` → `siteHero`, `siteGallery`).
+  Keys must be under `settings/site/`, must exist in R2, and be ≤ 8 MB; gallery ≤ 12.
+  Removed/replaced photos are deleted from R2 (best-effort).
+- Upload signing gains a `site` scope (`POST /api/uploads/sign`, teacher-only,
+  images only, ≤ 8 MB).
+- Additive: two new `app_settings` keys (`site_hero`, `site_gallery`); no schema change
+  elsewhere.
+
+**Acceptance:**
+- [x] Admin can replace or reset the main + corner hero photos with alt text.
+- [x] Admin can add, reorder, caption and remove gallery photos (≤ 12) or reset.
+- [x] The public page shows the new photos right after saving; defaults otherwise.
+- [x] The public image route serves only referenced website photos, with long caching.
+- [x] `tsc --noEmit`, eslint (changed files), `next build` pass.
+
+**Code:** `utils/settings.ts`, `utils/storage.ts` (`readObject`), `utils/siteImages.ts`,
+`utils/uploadClient.ts`, `app/api/uploads/sign/route.ts`,
+`app/api/admin/settings/route.ts`, `app/api/public/site-images/[file]/route.ts`,
+`app/(protected)/page.tsx`, `app/(protected)/admin/settings/page.tsx`.
+
+---
+
+## F26 — Leaderboard (Ranks) refresh, consistent with the student panel  ✅
+
+**Goal:** the Ranks tab looks and behaves like the rest of the student panel (F20) and
+tells a student where *they* stand. Same public endpoint and metric as F8. Rationale in
+`DECISIONS.md D46`.
+
+**UI (antd, `/leaderboard`, public):**
+- `StudentPageHeader` "Leaderboard" + "how ranking works" tooltip; batch `Select`
+  (with class timings) in the header.
+- **Podium** for the top 3 (2nd · 1st · 3rd, the classic layout, also on phones):
+  initials avatar (same colours as the admin screens), name, points, medal + "1st/2nd/3rd"
+  label (never medal colour alone).
+- **Your rank** card for a signed-in student: rank, points, accuracy, and the gap to the
+  next place ("12 points to #4"); if they aren't ranked yet, "Finish a test to get on
+  the board". Their row is tagged **You** and tinted.
+- Full ranking as list rows (same row style on phone and desktop): rank, avatar, name,
+  tests, accuracy meter (same-hue track; hidden below 420 px), points. Search by name
+  when the list is long;
+  **Show more** after 50.
+- Skeleton while loading, **Retry** on failure, friendly empty state. Anonymous
+  visitors get a small "Back to home" link; signed-in users use the app bar.
+
+**Rules:** the public endpoint is unchanged (display name + aggregates only — no
+avatars/contact). `GET /api/student/me` additionally returns the caller's own `id`
+(additive) so the page can highlight "You"; for anonymous or teacher viewers it fails
+quietly and nothing is highlighted.
+
+**Acceptance:**
+- [x] Top 3 shown on a podium with labels; full list with accuracy meters.
+- [x] A signed-in student sees their rank card and tagged row.
+- [x] Batch filter + search; loading / error / empty states.
+- [x] `tsc --noEmit`, eslint (changed files), `next build` pass.
+
+**Code:** `app/leaderboard/page.tsx`, `app/api/student/me/route.ts` (adds `id`),
+`utils/people.ts` (`initials`, `avatarColor`, shared with the admin kit).
+
+---
+
 ## Build order (remaining)
 
 Seed data + full verification pass.
-(F2/F3/F4/F5/F6/F7/F8/F9/F10/F12/F13/F14/F16–F24 done; F15 in progress.)
+(F2/F3/F4/F5/F6/F7/F8/F9/F10/F12/F13/F14/F16–F26 done; F15 in progress.)

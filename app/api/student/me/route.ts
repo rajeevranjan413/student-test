@@ -23,6 +23,8 @@ async function loadMe(id: string) {
   );
   return me
     ? {
+        // The caller's own id (F26: lets the public leaderboard highlight "You").
+        id: me._id,
         full_name: me.full_name ?? null,
         email: me.email ?? null,
         phone: me.phone ?? null,

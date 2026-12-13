@@ -96,10 +96,10 @@ only access-control layer**. Consequences every handler must honour:
 | `/student/homework`, `/student/homework/[id]` | `(protected)` | student | done (antd) — list + MCQ attempt/submit or file view/mark-done (F14) |
 | `/admin/study-material` | `(protected)` | teacher | done (antd) — **batch-first drill**: batch grid (subject counts) → a batch's subjects (folders) → a subject's notes, where Add-notes / View / Download / Delete live (F13) |
 | `/student/study-material` | `(protected)` | student | done (antd) — subject folder grid; `/student/study-material/[subjectId]` lists a subject's notes (F13) |
-| `/admin/settings` | `(protected)` | teacher | done (antd) — app settings: registration code + student banners (F17) |
+| `/admin/settings` | `(protected)` | teacher | done (antd) — app settings: website hero + gallery photos (F25), student banners (F17) |
 | `/teacher` | `(protected)` | teacher | retired mock → redirects to `/admin` |
 | `/home` | — | teacher | retired legacy AI builder → redirects to `/admin/quizzes/new` (D38) |
-| `/leaderboard` | — | public | done (antd) — ranked, batch filter |
+| `/leaderboard` | — | public | done (antd) — podium, your-rank card, accuracy meters, batch filter + search (F8, F26) |
 
 ### API (all under `app/api/`)
 | Endpoint | Method | Guard | Purpose |
@@ -117,7 +117,7 @@ only access-control layer**. Consequences every handler must honour:
 | `/tests/[id]/results` | GET | teacher | per-enrolled-student late/missed report + roll-up |
 | `/students` | GET | teacher | roster: profile + contact + batches + activity + account status |
 | `/students/[id]` | GET, PATCH, DELETE | teacher | student detail (profile + batches + history) / approve, edit details + batches, set password, activate-deactivate / delete account or reject request (D39) |
-| `/student/me` | GET, PATCH | student | the caller's own name / email / phone / avatar (F20) / update name, phone, avatar (F21) |
+| `/student/me` | GET, PATCH | student | the caller's own id / name / email / phone / avatar (F20, id for F26) / update name, phone, avatar (F21) |
 | `/student/me/email/otp` | POST | student | password-checked: email a code to a **new** address (F21) |
 | `/student/me/email` | PUT | student | change email with password + code (F21) |
 | `/student/me/password` | PUT | student | change password with the current one; signs out other devices (F21) |
@@ -127,8 +127,9 @@ only access-control layer**. Consequences every handler must honour:
 | `/student/tests/[id]/start` | POST | student | start (idempotent resume) an attempt |
 | `/student/tests/[id]/submit` | POST | student | submit + server-side scoring |
 | `/homework` | GET, POST | teacher | list own homework (opt. `?batch=`) / create (JSON; MCQ = questions, file = R2 keys from a presigned upload, D36) |
-| `/uploads/sign` | POST | teacher | mint presigned R2 **PUT** URLs for direct browser uploads (study-material / homework, up to 2 GB; D36; also the `banner` scope for F17 settings images) |
-| `/admin/settings` | GET, PUT | teacher | read/write app settings — student banners (F17) |
+| `/uploads/sign` | POST | teacher | mint presigned R2 **PUT** URLs for direct browser uploads (study-material / homework, up to 2 GB; D36; also the `banner` scope for F17 settings images and the `site` scope for F25 website photos, ≤ 8 MB) |
+| `/admin/settings` | GET, PUT | teacher | read/write app settings — student banners (F17), website hero + gallery (F25; PUT revalidates `/`) |
+| `/public/site-images/[file]` | GET | none | stream a **currently referenced** website photo (`settings/site/*`) with immutable caching (F25) |
 | `/student/banners` | GET | any user | student home carousel slides: signed R2 URLs from the setting, else bundled defaults (F17) |
 | `/homework/[id]` | GET, DELETE | teacher | full homework (with MCQ answers) / delete or **archive** |
 | `/homework/[id]/download` | GET | teacher **or** enrolled student | authorize, then return a short-lived signed URL for a `file` homework (`?mode=view\|download`) |

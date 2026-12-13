@@ -7,7 +7,7 @@
 // Used by the admin Study-Material + Homework upload screens so files up to 2 GB upload
 // without the app server ever buffering them.
 
-export type UploadScope = "study-material" | "homework" | "banner";
+export type UploadScope = "study-material" | "homework" | "banner" | "site";
 
 /** Where the files belong — a subject (study material) or a batch (homework). */
 export type UploadTarget = { subjectId?: string; batchId?: string };

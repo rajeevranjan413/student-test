@@ -1,5 +1,29 @@
 # CHANGELOG
 
+## 2026-12-13 — Leaderboard (Ranks) refresh (F26)
+
+- Matches the student panel: same header, error/retry and list-row style.
+- **Podium** for the top three (2nd · 1st · 3rd) with "1st/2nd/3rd" labels.
+- **Your rank** card for signed-in students (rank, points, accuracy, points needed to
+  pass the next student) and a highlighted **You** row; "not on the board yet" hint.
+- Full list with initials avatars (same colours as admin), accuracy meters and points;
+  search by name and Show more for long lists; batch filter with class timings.
+- `GET /api/student/me` now also returns the caller's own `id`. The public leaderboard
+  API is unchanged (no photos or contact details).
+
+## 2026-12-13 — Website photos in admin Settings (F25)
+
+- `/admin/settings` gains **Website hero** (main photo + corner photo: replace, use
+  default, alt text) and **Website gallery** (up to 12 photos: add, caption, reorder,
+  remove, reset to defaults). Photos are resized in the browser (≤ 2000 px JPEG) before
+  upload.
+- The public home page (`/`) reads these settings (falls back to the bundled photos),
+  is cached for 5 minutes, and refreshes immediately when you save.
+- New public route `GET /api/public/site-images/[file]` streams only photos currently
+  used on the website, with long-lived caching; R2 stays private.
+- Upload signing gains a `site` scope (images only, ≤ 8 MB). New settings keys
+  `site_hero`, `site_gallery`.
+
 ## 2026-12-13 — Student detail page refresh + consistent Students screens (F24)
 
 - **Student detail:** breadcrumb, profile header (avatar/initials, status tags, "joined

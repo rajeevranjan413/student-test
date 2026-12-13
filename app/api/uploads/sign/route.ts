@@ -20,7 +20,7 @@ import {
   isAcceptedFile,
 } from "@/utils/studyMaterial";
 import { HOMEWORK_BUCKET } from "@/utils/homework";
-import { SETTINGS_BUCKET } from "@/utils/settings";
+import { MAX_SITE_IMAGE_BYTES, SETTINGS_BUCKET } from "@/utils/settings";
 import { presignPutUrl } from "@/utils/storage";
 
 type IncomingFile = { name?: string; type?: string; size?: number };
@@ -42,36 +42,39 @@ export async function POST(request: Request) {
     const scope = String(body?.scope ?? "").trim();
     const files: IncomingFile[] = Array.isArray(body?.files) ? body.files : [];
 
-    if (scope !== "study-material" && scope !== "homework" && scope !== "banner")
+    if (scope !== "study-material" && scope !== "homework" && scope !== "banner" && scope !== "site")
       return bad("Unknown upload scope.");
+    // Banners + website photos (F25) are images only.
+    const imageOnly = scope === "banner" || scope === "site";
     if (files.length === 0) return bad("At least one file is required.");
     if (files.length > MAX_FILES_PER_ITEM)
       return bad(`You can upload up to ${MAX_FILES_PER_ITEM} files at once.`);
     for (const f of files) {
       const name = (f.name || "").trim() || "file";
       // Banners are images only; study-material / homework accept PDF or image.
-      const ok =
-        scope === "banner"
-          ? isImageUpload(f.type || "", name)
-          : isAcceptedFile(f.type || "", name);
+      const ok = imageOnly
+        ? isImageUpload(f.type || "", name)
+        : isAcceptedFile(f.type || "", name);
       if (!ok)
         return bad(
-          scope === "banner"
-            ? `"${name}": only image files are allowed for banners.`
+          imageOnly
+            ? `"${name}": only image files are allowed here.`
             : `"${name}": only PDF or image files are allowed.`
         );
       if (typeof f.size === "number" && f.size > MAX_FILE_BYTES)
         return bad(`"${name}" is too large (max ${MAX_FILE_LABEL}).`);
+      if (scope === "site" && typeof f.size === "number" && f.size > MAX_SITE_IMAGE_BYTES)
+        return bad(`"${name}" is too large (max 8 MB).`);
     }
 
     // Resolve the target bucket + key prefix from a resource the teacher OWNS.
     let bucket: string;
     let keyPrefix: string;
 
-    if (scope === "banner") {
+    if (scope === "banner" || scope === "site") {
       // Settings-owned; teacher role is authorization enough (no per-resource owner).
       bucket = SETTINGS_BUCKET;
-      keyPrefix = "banners";
+      keyPrefix = scope === "site" ? "site" : "banners";
     } else if (scope === "study-material") {
       const subjectId = String(body?.subjectId ?? "").trim();
       if (!subjectId) return bad("A subject must be selected.");

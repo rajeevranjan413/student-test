@@ -351,6 +351,12 @@ A small key-value store the admin edits from `/admin/settings` (no redeploy). Ke
   under `settings/banners/`; absent ⇒ the student home shows the bundled
   `public/home/*` defaults. `GET /api/student/banners` serves signed URLs so students
   never see this collection.
+- `site_hero` → `{ "main": SiteImage | null, "inset": SiteImage | null }` and
+  `site_gallery` → `{ "items": SiteImage[] }` (≤ 12), where `SiteImage = { "key",
+  "alt", "w", "h" }` — the public home page photos (F25). Bytes under `settings/site/`;
+  a null slot / empty list ⇒ the bundled `public/home/site/*` photos. Served publicly
+  only through `GET /api/public/site-images/[file]`, which checks the key is currently
+  referenced here.
 
 Read/written only by teacher routes (and the banner route above, which returns images
 only). Students never receive the raw settings.
@@ -397,7 +403,7 @@ add implicitly is now explicit in code:
 | `quiz_attempts` / `homework_attempts` | own attempts only; written only by the server's start/autosave/submit/mark-done code. |
 | `subjects` / `study_materials` / `study_material_files` | non-archived rows in enrolled batches; downloads re-check enrollment per request. |
 | `homework` / `homework_questions` / `homework_files` | published, non-archived homework in enrolled batches (`requireStudentHomework`); answers only after submit. |
-| `app_settings` | nothing (banner images only, via signed URLs). |
+| `app_settings` | nothing (banner images via signed URLs; website photos via the referenced-only public image route). |
 
 **Indexes** (`ensureIndexes()`, idempotent, run once per server process):
 - unique: `users.email`, `student_batches(student_id, batch_id)`,

@@ -20,17 +20,30 @@ import {
   PictureOutlined,
   PlusOutlined,
   SaveOutlined,
+  SettingOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@/components/layout/PageContainer";
+import { AdminPageHeader } from "@/components/admin/ui";
+import {
+  SiteGalleryCard,
+  SiteHeroCard,
+  type SavedSiteImage,
+} from "@/components/admin/SiteImageSettings";
 import { uploadFilesDirect } from "@/utils/uploadClient";
 
-const { Title, Text, Paragraph } = Typography;
+const { Text, Paragraph } = Typography;
 
 /**
- * Admin application settings (F17): the student home banner slides, with room for
- * more later. (The registration code card was removed with batch codes — D39.)
- * Teacher-only; the API (`/api/admin/settings`) re-enforces that server-side.
+ * Admin application settings: the public website's hero + gallery photos (F25) and
+ * the student home banner slides (F17). (The registration code card was removed with
+ * batch codes — D39.) Teacher-only; `/api/admin/settings` re-enforces that.
  */
+
+type SiteSettings = {
+  hero: { main: SavedSiteImage | null; inset: SavedSiteImage | null };
+  gallery: SavedSiteImage[];
+  maxGallery: number;
+};
 
 // A banner already saved on the server (has an R2 key + a signed preview URL).
 type SavedBanner = { key: string; alt: string; url: string | null };
@@ -48,6 +61,29 @@ export default function AdminSettingsPage() {
   const [pending, setPending] = useState<PendingBanner[]>([]);
   const [savingBanners, setSavingBanners] = useState(false);
 
+  // Website photos (F25). `siteVersion` remounts the cards with fresh server data.
+  const [site, setSite] = useState<SiteSettings | null>(null);
+  const [siteVersion, setSiteVersion] = useState(0);
+
+  const applySite = (data: Record<string, unknown>) => {
+    const hero = (data.siteHero ?? {}) as SiteSettings["hero"];
+    setSite({
+      hero: { main: hero.main ?? null, inset: hero.inset ?? null },
+      gallery: Array.isArray(data.siteGallery) ? (data.siteGallery as SavedSiteImage[]) : [],
+      maxGallery: typeof data.maxGallery === "number" ? data.maxGallery : 12,
+    });
+    setSiteVersion((v) => v + 1);
+  };
+
+  const reloadSite = async () => {
+    try {
+      const res = await fetch("/api/admin/settings");
+      if (res.ok) applySite(await res.json());
+    } catch {
+      /* keep the current view; the save already succeeded */
+    }
+  };
+
   useEffect(() => {
     (async () => {
       try {
@@ -56,6 +92,7 @@ export default function AdminSettingsPage() {
         if (!res.ok) throw new Error(data.error || "Failed to load settings.");
         setSaved(Array.isArray(data.banners) ? data.banners : []);
         if (typeof data.maxBanners === "number") setMaxBanners(data.maxBanners);
+        applySite(data);
       } catch (e) {
         message.error(e instanceof Error ? e.message : "Failed to load settings.");
       } finally {
@@ -141,14 +178,30 @@ export default function AdminSettingsPage() {
 
   return (
     <PageContainer max={840}>
-      <Title level={3} style={{ marginTop: 0 }}>
-        Settings
-      </Title>
-      <Text type="secondary">Application settings for your coaching center.</Text>
+      <AdminPageHeader
+        icon={<SettingOutlined />}
+        title="Settings"
+        subtitle="Photos for your public website and the student app."
+        from="#64748b"
+        to="#334155"
+      />
+
+      {/* Website photos (F25) ------------------------------------------------ */}
+      {site && (
+        <>
+          <SiteHeroCard key={`hero-${siteVersion}`} initial={site.hero} onSaved={reloadSite} />
+          <SiteGalleryCard
+            key={`gallery-${siteVersion}`}
+            initial={site.gallery}
+            max={site.maxGallery}
+            onSaved={reloadSite}
+          />
+        </>
+      )}
 
       {/* Student banners ---------------------------------------------------- */}
       <Card
-        style={{ marginTop: 20 }}
+        style={{ marginTop: 16 }}
         title={
           <Space>
             <PictureOutlined />

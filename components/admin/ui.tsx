@@ -142,9 +142,5 @@ export function fromNow(iso: string | null | undefined, now: number): string {
   return mo < 12 ? `${mo} mo ago` : `${Math.floor(mo / 12)} y ago`;
 }
 
-/** Up to two initials for an avatar fallback ("Rahul Kumar" → "RK"). */
-export function initials(name: string | null | undefined): string {
-  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
-}
+// Re-exported for existing admin imports (moved to utils/people.ts for F26).
+export { initials } from "@/utils/people";

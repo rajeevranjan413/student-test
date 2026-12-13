@@ -16,7 +16,7 @@ import {
   StopOutlined,
 } from "@ant-design/icons";
 import { patchStudent } from "./StudentEditModal";
-import { initials } from "./ui";
+import { avatarColor, initials } from "@/utils/people";
 
 /**
  * One student kit for the admin Students list and detail pages (F24 / D44): avatar,
@@ -34,14 +34,7 @@ export type StudentLike = {
   status: "pending" | "approved";
 };
 
-const AVATAR_COLORS = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#14b8a6"];
-
-/** Stable fallback colour per student id. */
-export function avatarColor(id: string): string {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
-  return AVATAR_COLORS[h % AVATAR_COLORS.length];
-}
+export { avatarColor };
 
 export function StudentAvatar({
   student,

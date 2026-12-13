@@ -197,6 +197,27 @@ export async function headObject(
   }
 }
 
+/**
+ * Read an object's bytes as a web stream (F25 — website photos are streamed by a
+ * public route that has already checked the key is allowed). Null when missing.
+ */
+export async function readObject(
+  file: StoredFile
+): Promise<{ body: ReadableStream; contentType?: string; size?: number } | null> {
+  if (file.provider !== "r2") return null;
+  try {
+    const r = await r2().send(new GetObjectCommand({ Bucket: bucketName(), Key: file.path }));
+    if (!r.Body) return null;
+    return {
+      body: r.Body.transformToWebStream(),
+      contentType: r.ContentType,
+      size: r.ContentLength,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export type SignOptions = {
   /** Logical bucket — accepted for call-site compatibility; R2 uses the single R2_BUCKET. */
   bucket: string;
