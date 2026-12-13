@@ -67,7 +67,16 @@ export default function QuizzesPage() {
   const [batches, setBatches] = useState<Batch[]>([]);
   const [tests, setTests] = useState<TestRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [scope, setScope] = useState<Scope>("batch");
+  // Opens on the All list; the chosen view is remembered for the tab (F22 follow-up).
+  const [scope, setScopeState] = useState<Scope>("all");
+  const setScope = (v: Scope) => {
+    setScopeState(v);
+    try {
+      window.sessionStorage.setItem("nc.admin.tests.scope", v);
+    } catch {
+      /* storage unavailable */
+    }
+  };
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<StatusFilter>("any");
 
@@ -84,6 +93,11 @@ export default function QuizzesPage() {
         setBatches(b);
         if (tRes.ok) setTests(await tRes.json());
         restore((v) => v.mode !== "tests" || b.some((x) => x.id === v.batchId));
+        try {
+          if (window.sessionStorage.getItem("nc.admin.tests.scope") === "batch") setScopeState("batch");
+        } catch {
+          /* storage unavailable */
+        }
       } finally {
         setLoading(false);
       }
@@ -141,8 +155,8 @@ export default function QuizzesPage() {
       value={scope}
       onChange={setScope}
       options={[
-        { value: "batch", label: "By batch", icon: <AppstoreOutlined /> },
         { value: "all", label: `All (${tests.length})`, icon: <UnorderedListOutlined /> },
+        { value: "batch", label: "By batch", icon: <AppstoreOutlined /> },
       ]}
     />
   );

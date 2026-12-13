@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-13 — Tests & Homework open on the full list
+
+- `/admin/quizzes` and `/admin/homework` now open on **All** (every test / homework,
+  with search and status filters); **By batch** is the second option. The chosen view is
+  remembered for the tab, so Back from a detail page returns to it.
+
 ## 2026-12-13 — Dashboard stat cards fixed on phones
 
 - The four cards on the admin home now stack the icon above the text on phones (smaller

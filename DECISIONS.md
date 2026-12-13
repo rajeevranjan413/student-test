@@ -1370,4 +1370,8 @@ shown, show the status for each count.
 - **One `StatusCounts` component**: chips with icon + label + number (never colour
   alone), zero statuses hidden to keep cards calm; same colours as `TestStatusTag` /
   `HomeworkStatusTag`.
+- *Follow-up (maintainer request, 2026-12-13):* Tests and Homework now **open on the All
+  list** and the switch reads **All / By batch**; the selected view is kept in
+  sessionStorage (restored after data loads, like the drill path) so returning from a
+  detail page lands on the same view.
 

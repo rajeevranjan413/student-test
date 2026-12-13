@@ -62,7 +62,16 @@ export default function AdminHomeworkPage() {
   const [batches, setBatches] = useState<Batch[]>([]);
   const [items, setItems] = useState<HomeworkListItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [scope, setScope] = useState<Scope>("batch");
+  // Opens on the All list; the chosen view is remembered for the tab (F22 follow-up).
+  const [scope, setScopeState] = useState<Scope>("all");
+  const setScope = (v: Scope) => {
+    setScopeState(v);
+    try {
+      window.sessionStorage.setItem("nc.admin.homework.scope", v);
+    } catch {
+      /* storage unavailable */
+    }
+  };
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<StatusFilter>("any");
   const [kind, setKind] = useState<TypeFilter>("any");
@@ -80,6 +89,11 @@ export default function AdminHomeworkPage() {
         setBatches(b);
         if (hRes.ok) setItems(await hRes.json());
         restore((v) => v.mode !== "list" || b.some((x) => x.id === v.batchId));
+        try {
+          if (window.sessionStorage.getItem("nc.admin.homework.scope") === "batch") setScopeState("batch");
+        } catch {
+          /* storage unavailable */
+        }
       } finally {
         setLoading(false);
       }
@@ -152,8 +166,8 @@ export default function AdminHomeworkPage() {
               value={scope}
               onChange={setScope}
               options={[
-                { value: "batch", label: "By batch", icon: <AppstoreOutlined /> },
                 { value: "all", label: `All (${items.length})`, icon: <UnorderedListOutlined /> },
+                { value: "batch", label: "By batch", icon: <AppstoreOutlined /> },
               ]}
             />
           </div>

@@ -1400,8 +1400,9 @@ Presentational only — no API or schema change. Rationale in `DECISIONS.md D42`
   requests → Students › Requests, draft tests, tests open now, homework due in the next
   7 days) with an all-clear state; **Upcoming tests** (next scheduled, soonest first) and
   **Recent batches**. Skeleton while loading; each API failure degrades to empty.
-- **Tests (`/admin/quizzes`) & Homework (`/admin/homework`)** — a **By batch / All**
-  switch. *All* lists every item across batches with a **search** (title or batch) and a
+- **Tests (`/admin/quizzes`) & Homework (`/admin/homework`)** — an **All / By batch**
+  switch, **opening on All** (every item, newest first) by default; the chosen view is
+  remembered for the tab (sessionStorage) so Back from a detail returns to it. *All* lists every item across batches with a **search** (title or batch) and a
   **status filter** (tests: All / Published / Draft / Closed; homework: All / Published /
   Draft, plus MCQ / File type), each card showing its batch. Inside a batch the same
   search applies. **Create** inside a batch now opens the wizard with that batch
