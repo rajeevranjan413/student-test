@@ -20,7 +20,9 @@ import { useDrillStack } from "@/components/admin/useDrillStack";
 import {
   AdminPageHeader,
   CardGridSkeleton,
+  StatusCounts,
   TestStatusTag,
+  countTests,
   fmtDateTime,
   type TestStatus,
 } from "@/components/admin/ui";
@@ -96,8 +98,13 @@ export default function QuizzesPage() {
   }, [tests]);
 
   const batchCards = useMemo(
-    () => batches.map((b) => ({ ...b, count: countByBatch.get(b.id) ?? 0 })),
-    [batches, countByBatch]
+    () =>
+      batches.map((b) => ({
+        ...b,
+        count: countByBatch.get(b.id) ?? 0,
+        breakdown: <StatusCounts counts={countTests(tests.filter((t) => t.batch_id === b.id))} />,
+      })),
+    [batches, countByBatch, tests]
   );
 
   const q = query.trim().toLowerCase();

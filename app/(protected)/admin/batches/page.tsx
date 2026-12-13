@@ -10,10 +10,18 @@ import {
   PlusOutlined,
   RightOutlined,
   SearchOutlined,
+  SolutionOutlined,
   TeamOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@/components/layout/PageContainer";
-import { AdminPageHeader, CardGridSkeleton, adminTile } from "@/components/admin/ui";
+import {
+  AdminPageHeader,
+  CardGridSkeleton,
+  StatusCounts,
+  adminTile,
+  countHomework,
+  countTests,
+} from "@/components/admin/ui";
 import { formatBatchTiming } from "@/utils/batch";
 
 const { Text } = Typography;
@@ -59,11 +67,20 @@ export default function BatchesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  // Per-batch status splits for the test + homework counts (F28).
+  const [tests, setTests] = useState<{ batch_id: string | null; status: string | null }[]>([]);
+  const [homework, setHomework] = useState<{ batch_id: string; is_published: boolean }[]>([]);
 
   useEffect(() => {
     (async () => {
       try {
-        const res = await fetch("/api/batches");
+        const [res, tRes, hRes] = await Promise.all([
+          fetch("/api/batches"),
+          fetch("/api/tests"),
+          fetch("/api/homework"),
+        ]);
+        if (tRes.ok) setTests(await tRes.json());
+        if (hRes.ok) setHomework(await hRes.json());
         if (res.ok) setBatches(await res.json());
         else setError((await res.json().catch(() => ({}))).error ?? "Failed to load batches.");
       } catch {
@@ -189,7 +206,38 @@ export default function BatchesPage() {
                     icon={<FileTextOutlined />}
                     label={`${b.test_count ?? 0} test${(b.test_count ?? 0) === 1 ? "" : "s"}`}
                   />
+                  <StatPill
+                    icon={<SolutionOutlined />}
+                    label={`${homework.filter((h) => h.batch_id === b.id).length} homework`}
+                  />
                 </Flex>
+                {(() => {
+                  const tc = countTests(tests.filter((t) => t.batch_id === b.id));
+                  const hc = countHomework(homework.filter((h) => h.batch_id === b.id));
+                  const anyT = tc.published + tc.draft + tc.closed > 0;
+                  const anyH = hc.published + hc.draft > 0;
+                  if (!anyT && !anyH) return null;
+                  return (
+                    <Flex vertical gap={6} style={{ marginTop: 10 }}>
+                      {anyT && (
+                        <Flex gap={6} align="center" wrap>
+                          <Text type="secondary" style={{ fontSize: 12, minWidth: 64 }}>
+                            Tests
+                          </Text>
+                          <StatusCounts counts={tc} />
+                        </Flex>
+                      )}
+                      {anyH && (
+                        <Flex gap={6} align="center" wrap>
+                          <Text type="secondary" style={{ fontSize: 12, minWidth: 64 }}>
+                            Homework
+                          </Text>
+                          <StatusCounts counts={hc} />
+                        </Flex>
+                      )}
+                    </Flex>
+                  );
+                })()}
               </Card>
             );
           })}

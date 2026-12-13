@@ -44,6 +44,7 @@ Feature index:
 | F25 | Website photos setting (home hero + gallery) | ✅ |
 | F26 | Leaderboard (Ranks) refresh, consistent with the student panel | ✅ |
 | F27 | Consistent admin detail pages (homework · test · batch) | ✅ |
+| F28 | Status breakdown wherever test / homework counts appear | ✅ |
 
 ---
 
@@ -1677,7 +1678,33 @@ Back), `confirmDanger` (one confirm-dialog style for delete / archive / remove),
 
 ---
 
+## F28 — Status breakdown wherever test / homework counts appear  ✅
+
+**Goal:** a bare "5 tests" hides what needs attention. Every admin count of tests or
+homework also shows how many are in each status. Presentational; counts are computed
+client-side from the existing `GET /api/tests` / `GET /api/homework` lists. Rationale in
+`DECISIONS.md D55`.
+
+**UI:** a shared `StatusCounts` (`components/admin/ui.tsx`) renders small chips with an
+icon + label + number, only for non-zero statuses — tests: **Published · Draft ·
+Closed**; homework: **Published · Draft**. Used on:
+- **Tests** and **Homework** batch grids (`BatchPicker` gets an optional `breakdown`).
+- **Batches** list cards: test count + breakdown and a homework count + breakdown.
+- **Dashboard** stat cards: Tests and Homework show their breakdown under the number.
+- **Batch detail** KPIs: Tests (published / total + breakdown) and a new **Homework**
+  tile (count + breakdown, via `GET /api/homework?batch=`).
+
+**Acceptance:**
+- [x] Each place that shows a test/homework count also shows its per-status split.
+- [x] `tsc --noEmit`, eslint (changed files), `next build` pass.
+
+**Code:** `components/admin/ui.tsx`, `components/admin/BatchPicker.tsx`,
+`app/(protected)/admin/page.tsx`, `admin/batches/page.tsx`, `admin/batches/[id]/page.tsx`,
+`admin/quizzes/page.tsx`, `admin/homework/page.tsx`.
+
+---
+
 ## Build order (remaining)
 
 Seed data + full verification pass.
-(F2/F3/F4/F5/F6/F7/F8/F9/F10/F12/F13/F14/F16–F27 done; F15 in progress.)
+(F2/F3/F4/F5/F6/F7/F8/F9/F10/F12/F13/F14/F16–F28 done; F15 in progress.)

@@ -22,7 +22,7 @@ import {
   UserAddOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@/components/layout/PageContainer";
-import { fmtDateTime } from "@/components/admin/ui";
+import { StatusCounts, countHomework, countTests, fmtDateTime } from "@/components/admin/ui";
 import { formatBatchTiming } from "@/utils/batch";
 import { greeting } from "@/utils/studentTime";
 
@@ -258,6 +258,7 @@ function StatCard({
   suffix,
   tone,
   onClick,
+  note,
 }: {
   icon: ReactNode;
   label: string;
@@ -265,6 +266,8 @@ function StatCard({
   suffix?: string;
   tone: keyof typeof TONES;
   onClick: () => void;
+  /** Optional line under the number, e.g. a per-status split (F28). */
+  note?: ReactNode;
 }) {
   const t = TONES[tone];
   return (
@@ -307,6 +310,7 @@ function StatCard({
               </Text>
             ) : null}
           </div>
+          {note && <div style={{ marginTop: 6 }}>{note}</div>}
         </div>
       </div>
     </Card>
@@ -364,7 +368,6 @@ export default function AdminHomePage() {
 
   const pending = students.filter((s) => s.status === "pending").length;
   const approved = students.length - pending;
-  const publishedCount = tests.filter((t) => t.status === "published").length;
 
   const upcoming = useMemo(
     () =>
@@ -529,9 +532,9 @@ export default function AdminHomePage() {
           <StatCard
             tone="emerald"
             icon={<FileTextOutlined />}
-            label="Tests published"
-            value={publishedCount}
-            suffix={`/ ${tests.length}`}
+            label="Tests"
+            value={tests.length}
+            note={<StatusCounts counts={countTests(tests)} />}
             onClick={() => router.push("/admin/quizzes")}
           />
         </Col>
@@ -541,6 +544,7 @@ export default function AdminHomePage() {
             icon={<SolutionOutlined />}
             label="Homework"
             value={homework.length}
+            note={<StatusCounts counts={countHomework(homework)} />}
             onClick={() => router.push("/admin/homework")}
           />
         </Col>

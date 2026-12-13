@@ -144,3 +144,64 @@ export function fromNow(iso: string | null | undefined, now: number): string {
 
 // Re-exported for existing admin imports (moved to utils/people.ts for F26).
 export { initials } from "@/utils/people";
+
+// ---------- per-status counts (F28 / D55) ----------
+
+export type TestCounts = { published: number; draft: number; closed: number };
+export type HomeworkCounts = { published: number; draft: number };
+
+/** Count tests by status. */
+export function countTests(list: { status: string | null }[]): TestCounts {
+  const c: TestCounts = { published: 0, draft: 0, closed: 0 };
+  for (const t of list) {
+    if (t.status === "published") c.published++;
+    else if (t.status === "closed") c.closed++;
+    else c.draft++;
+  }
+  return c;
+}
+
+/** Count homework by published/draft. */
+export function countHomework(list: { is_published: boolean }[]): HomeworkCounts {
+  const c: HomeworkCounts = { published: 0, draft: 0 };
+  for (const h of list) {
+    if (h.is_published) c.published++;
+    else c.draft++;
+  }
+  return c;
+}
+
+const STATUS_CHIP: Record<string, { color: string; label: string; icon: ReactNode }> = {
+  published: { color: "green", label: "Published", icon: <CheckCircleFilled /> },
+  draft: { color: "gold", label: "Draft", icon: <EditOutlined /> },
+  closed: { color: "default", label: "Closed", icon: <MinusCircleFilled /> },
+};
+
+/**
+ * Small per-status chips ("✓ 3 Published · ✎ 1 Draft · – 1 Closed") shown next to any
+ * test/homework count. Zero statuses are hidden; icon + label, never colour alone.
+ */
+export function StatusCounts({
+  counts,
+  size = "small",
+}: {
+  counts: Partial<Record<"published" | "draft" | "closed", number>>;
+  size?: "small" | "default";
+}) {
+  const entries = (["published", "draft", "closed"] as const).filter((k) => (counts[k] ?? 0) > 0);
+  if (entries.length === 0) return null;
+  return (
+    <Flex gap={4} wrap>
+      {entries.map((k) => (
+        <Tag
+          key={k}
+          color={STATUS_CHIP[k].color}
+          icon={STATUS_CHIP[k].icon}
+          style={{ marginInlineEnd: 0, fontSize: size === "small" ? 11.5 : 12, lineHeight: "18px" }}
+        >
+          {counts[k]} {STATUS_CHIP[k].label}
+        </Tag>
+      ))}
+    </Flex>
+  );
+}

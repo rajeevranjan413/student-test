@@ -15,7 +15,13 @@ import {
   UserAddOutlined,
 } from "@ant-design/icons";
 import { PageContainer } from "@/components/layout/PageContainer";
-import { TestStatusTag, type TestStatus } from "@/components/admin/ui";
+import {
+  StatusCounts,
+  TestStatusTag,
+  countHomework,
+  countTests,
+  type TestStatus,
+} from "@/components/admin/ui";
 import { ContactButtons, StudentAvatar, fmtDate } from "@/components/admin/students";
 import {
   DetailError,
@@ -64,10 +70,16 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
   const [addId, setAddId] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
+  // This batch's homework, for the Homework KPI + status split (F28).
+  const [homework, setHomework] = useState<{ is_published: boolean }[]>([]);
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/batches/${id}`);
+      const [res, hRes] = await Promise.all([
+        fetch(`/api/batches/${id}`),
+        fetch(`/api/homework?batch=${encodeURIComponent(id)}`),
+      ]);
+      if (hRes.ok) setHomework(await hRes.json());
       if (!res.ok) {
         setError((await res.json().catch(() => ({}))).error ?? "Failed to load batch.");
         return;
@@ -188,7 +200,6 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
     );
 
   const timing = formatBatchTiming(data.start_time, data.end_time);
-  const published = data.tests.filter((t) => t.status === "published").length;
   const next = data.tests
     .filter((t) => t.status !== "closed" && t.scheduled_at && Date.parse(t.scheduled_at) > now)
     .sort((a, b) => Date.parse(a.scheduled_at ?? "0") - Date.parse(b.scheduled_at ?? "0"))[0];
@@ -234,7 +245,18 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
       <KpiRow>
         {[
           <KpiTile key="s" label="Students" value={data.students.length} note={`${data.available_students.length} not in this batch`} />,
-          <KpiTile key="t" label="Tests" value={published} suffix={`/ ${data.tests.length}`} note="published / total" />,
+          <KpiTile
+            key="t"
+            label="Tests"
+            value={data.tests.length}
+            note={<StatusCounts counts={countTests(data.tests)} />}
+          />,
+          <KpiTile
+            key="h"
+            label="Homework"
+            value={homework.length}
+            note={homework.length ? <StatusCounts counts={countHomework(homework)} /> : "None yet"}
+          />,
           <KpiTile
             key="n"
             label="Next test"

@@ -22,7 +22,9 @@ import {
   AdminPageHeader,
   CardGridSkeleton,
   HomeworkStatusTag,
+  StatusCounts,
   adminTile,
+  countHomework,
   fmtDateTime,
 } from "@/components/admin/ui";
 import { isImageMime } from "@/utils/studyMaterial";
@@ -91,8 +93,13 @@ export default function AdminHomeworkPage() {
   }, [items]);
 
   const batchCards = useMemo(
-    () => batches.map((b) => ({ ...b, count: countByBatch.get(b.id) ?? 0 })),
-    [batches, countByBatch]
+    () =>
+      batches.map((b) => ({
+        ...b,
+        count: countByBatch.get(b.id) ?? 0,
+        breakdown: <StatusCounts counts={countHomework(items.filter((h) => h.batch_id === b.id))} />,
+      })),
+    [batches, countByBatch, items]
   );
 
   const inBatch = current.mode === "list" ? items.filter((h) => h.batch_id === current.batchId) : [];

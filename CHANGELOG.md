@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-13 — Status breakdown next to every test / homework count
+
+- Wherever admin screens show how many tests or homework there are, small chips now show
+  the split by status — tests: **Published · Draft · Closed**; homework: **Published ·
+  Draft** (zero statuses hidden; each chip has an icon + label).
+- Shown on the Tests and Homework batch grids, the Batches list cards (now also with a
+  homework count), the dashboard's Tests and Homework cards, and the batch detail (Tests
+  tile + a new Homework tile).
+- Shared `StatusCounts` component; counts come from the existing list APIs.
+
 ## 2026-12-13 — Richer push notifications
 
 - Each notification now has its own layout: **📝 New homework** (due date, questions or

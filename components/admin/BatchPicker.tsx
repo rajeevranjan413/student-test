@@ -14,6 +14,8 @@ export type BatchCardData = {
   start_time?: string | null;
   end_time?: string | null;
   count: number;
+  /** Optional per-status split shown under the count (F28), e.g. <StatusCounts />. */
+  breakdown?: ReactNode;
 };
 
 /**
@@ -113,6 +115,7 @@ export function BatchPicker({
               >
                 {countNoun(b.count)}
               </span>
+              {b.breakdown && <div style={{ marginTop: 8 }}>{b.breakdown}</div>}
             </div>
           </Card>
         );

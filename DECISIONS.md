@@ -1358,3 +1358,16 @@ notification.
 - New monochrome badge `public/badge-96.png` (white glyph on transparency, as Android
   requires for the status bar).
 
+## D55 — Per-status counts next to every test/homework count (F28) — DONE
+
+**Context (maintainer request, 2026-12-13):** wherever the number of tests or homework is
+shown, show the status for each count.
+
+**Decisions:**
+- **Computed client-side** from the `GET /api/tests` / `GET /api/homework` lists the pages
+  already (or cheaply) load — no new aggregate endpoint, so the numbers can't disagree
+  with the lists they summarise.
+- **One `StatusCounts` component**: chips with icon + label + number (never colour
+  alone), zero statuses hidden to keep cards calm; same colours as `TestStatusTag` /
+  `HomeworkStatusTag`.
+
