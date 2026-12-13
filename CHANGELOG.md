@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-13 — Proper photo placeholder for AI questions
+
+- The photo area in "Make questions from a photo" is now a dashed placeholder with a
+  camera icon, a short tip and an **Add photo** button; once photos are added they show
+  as a numbered thumbnail grid with × to remove and a **+ Add photo** tile. The whole
+  area accepts drag-and-drop on computers (highlighted while dragging).
+
 ## 2026-12-13 — "Add photo" popup for AI questions
 
 - "Make questions from a photo" now has one **Add photo** button that opens a popup:

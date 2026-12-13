@@ -14,7 +14,6 @@ import {
   Space,
   Tag,
   Typography,
-  Upload,
   theme,
 } from "antd";
 import {
@@ -23,7 +22,8 @@ import {
   DeleteOutlined,
   EditOutlined,
   FormOutlined,
-  InboxOutlined,
+  CloseOutlined,
+  PlusOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
 import { DIFFICULTY_COLORS } from "@/utils/constants";
@@ -91,6 +91,7 @@ export function QuestionBuilder({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
 
   const addPhotos = (list: File[]) => {
     const images = list.filter((f) => f.type.startsWith("image/"));
@@ -216,18 +217,75 @@ export function QuestionBuilder({
 
       {showAi && (
         <Card style={{ marginTop: 12 }} styles={{ body: { padding: 16 } }}>
-          <Text strong style={{ display: "block", marginBottom: 8 }}>
-            Add photos of handwritten notes or printed book pages
-          </Text>
-          <Button
-            size="large"
-            type="primary"
-            block
-            icon={<CameraOutlined />}
-            onClick={() => setPickerOpen(true)}
+          {/* Photo area: an empty-state placeholder, then a thumbnail grid with an
+              "Add photo" tile. The whole area is also a drop zone on computers. */}
+          <div
+            className={`qb-photos${dragOver ? " is-over" : ""}${files.length ? " has-photos" : ""}`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={(e) => {
+              // Ignore leaving into a child element (prevents flicker).
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              addPhotos(Array.from(e.dataTransfer.files));
+            }}
           >
-            {files.length ? "Add another photo" : "Add photo"}
-          </Button>
+            {files.length === 0 ? (
+              <div className="qb-photo-empty">
+                <span className="qb-photo-empty-icon" aria-hidden>
+                  <CameraOutlined />
+                </span>
+                <Text strong style={{ fontSize: 16 }}>
+                  Add photos of your notes
+                </Text>
+                <Text type="secondary" style={{ maxWidth: 360 }}>
+                  Handwritten notes or printed book pages — clear, well-lit photos work best.
+                </Text>
+                <Button type="primary" size="large" icon={<PlusOutlined />} onClick={() => setPickerOpen(true)}>
+                  Add photo
+                </Button>
+                <Text type="secondary" className="qb-drop-hint" style={{ fontSize: 12 }}>
+                  or drag &amp; drop photos here
+                </Text>
+              </div>
+            ) : (
+              <div className="qb-photo-grid">
+                {files.map((f, i) => (
+                  <div key={f.uid} className="qb-photo-tile">
+                    {/* Local blob preview of the picked photo. */}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={f.thumbUrl} alt={`Photo ${i + 1}`} />
+                    <span className="qb-photo-num">{i + 1}</span>
+                    <button
+                      type="button"
+                      className="qb-photo-remove"
+                      aria-label={`Remove photo ${i + 1}`}
+                      onClick={() => {
+                        if (f.thumbUrl?.startsWith("blob:")) URL.revokeObjectURL(f.thumbUrl);
+                        setFiles((prev) => prev.filter((x) => x.uid !== f.uid));
+                      }}
+                    >
+                      <CloseOutlined />
+                    </button>
+                  </div>
+                ))}
+                <button type="button" className="qb-photo-add tap" onClick={() => setPickerOpen(true)}>
+                  <PlusOutlined />
+                  <span>Add photo</span>
+                </button>
+              </div>
+            )}
+          </div>
+          {files.length > 0 && (
+            <Text type="secondary" style={{ display: "block", marginTop: 8, fontSize: 12.5 }}>
+              {files.length} photo{files.length === 1 ? "" : "s"} · the AI reads them all together
+            </Text>
+          )}
           <PhotoSourcePicker
             open={pickerOpen}
             onClose={() => setPickerOpen(false)}
@@ -257,35 +315,6 @@ export function QuestionBuilder({
               e.target.value = "";
             }}
           />
-          {/* Computers can also drag photos in (hidden on touch screens). */}
-          <Upload.Dragger
-            multiple
-            accept="image/*"
-            showUploadList={false}
-            openFileDialogOnClick={false}
-            beforeUpload={(file) => {
-              addPhotos([file as unknown as File]);
-              return false;
-            }}
-            className="qb-drop"
-            style={{ marginTop: 12 }}
-          >
-            <p className="ant-upload-drag-icon" style={{ marginBottom: 4 }}>
-              <InboxOutlined />
-            </p>
-            <p className="ant-upload-hint">or drag &amp; drop photos here</p>
-          </Upload.Dragger>
-          {files.length > 0 && (
-            <Upload
-              listType="picture"
-              fileList={files}
-              onRemove={(f) => {
-                if (f.thumbUrl?.startsWith("blob:")) URL.revokeObjectURL(f.thumbUrl);
-                setFiles((prev) => prev.filter((x) => x.uid !== f.uid));
-              }}
-              style={{ marginTop: 12 }}
-            />
-          )}
           <CameraCapture
             open={cameraOpen}
             onClose={() => setCameraOpen(false)}

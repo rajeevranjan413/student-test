@@ -936,10 +936,121 @@
   border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
   background: color-mix(in srgb, var(--primary) 5%, var(--card));
 }
+/* Photo area: dashed placeholder → thumbnail grid; also a drop zone. */
+.qb-photos {
+  border: 2px dashed var(--border);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--primary) 3%, var(--card));
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.qb-photos.has-photos {
+  padding: 12px;
+}
+.qb-photos.is-over {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 9%, var(--card));
+}
+.qb-photo-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 28px 16px;
+  text-align: center;
+}
+.qb-photo-empty-icon {
+  display: inline-flex;
+  width: 60px;
+  height: 60px;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+  border-radius: 18px;
+  font-size: 28px;
+  color: #fff;
+  background: linear-gradient(135deg, #3b82f6, #4f46e5);
+  box-shadow: 0 12px 26px -12px #4f46e5;
+}
 @media (pointer: coarse) {
-  .qb-drop {
+  .qb-drop-hint {
     display: none !important;
   }
+}
+.qb-photo-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+}
+.qb-photo-tile,
+.qb-photo-add {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.qb-photo-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.qb-photo-num {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+}
+.qb-photo-remove {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 9999px;
+  font-size: 12px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+}
+.qb-photo-remove:hover,
+.qb-photo-remove:focus-visible {
+  outline: none;
+  background: #ef4444;
+}
+.qb-photo-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--primary);
+  background: var(--card);
+  border: 2px dashed color-mix(in srgb, var(--primary) 45%, var(--border));
+  cursor: pointer;
+}
+.qb-photo-add .anticon {
+  font-size: 22px;
+}
+.qb-photo-add:hover,
+.qb-photo-add:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, var(--primary) 7%, var(--card));
 }
 
 /* In-app camera stage (components/admin/CameraCapture.tsx). */

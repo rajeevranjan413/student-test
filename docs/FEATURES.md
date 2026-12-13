@@ -195,7 +195,10 @@ same shape as homework, shared parts in `components/admin/create/*`):
    **Adding photos (D49):** one **Add photo** button opens a popup with two choices —
    **Take a photo** and **Upload from device** (multiple) — as a bottom sheet on phones
    and a small dialog on computers (`components/admin/PhotoSourcePicker.tsx`);
-   drag-and-drop still works on computers. *Take photo* opens the phone's
+   drag-and-drop still works on computers. With no photos the area is a dashed
+   **placeholder** (camera icon, "Add photos of your notes", tips, **Add photo**); after
+   adding, photos show as a numbered **thumbnail grid** with × to remove and a dashed
+   **+ Add photo** tile. The whole area is the drop zone (highlighted while dragging). *Take photo* opens the phone's
    camera app directly (`capture="environment"`); on a computer (no coarse pointer) it
    opens an in-app camera window (`components/admin/CameraCapture.tsx`, getUserMedia)
    with Capture / Retake / Use photo, and explains if camera access is blocked. Shared
