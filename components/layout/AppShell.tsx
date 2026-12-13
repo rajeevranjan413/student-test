@@ -7,6 +7,7 @@ import { ArrowLeft, LogOut, MoreVertical, Settings, UserRound } from "lucide-rea
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { NCLogo } from "@/components/layout/NCLogo";
 import { useBatches } from "@/components/providers/BatchProvider";
+import { BatchSwitcher } from "./BatchSwitcher";
 import {
   homeFor,
   isImmersive,
@@ -56,7 +57,7 @@ export function AppBar() {
   const tabs = tabsFor(pathname);
   const authed = pathname.startsWith("/admin") || pathname.startsWith("/student");
 
-  const { batches, activeBatchId, setActiveBatchId } = useBatches();
+  const { batches } = useBatches();
   // Only students with more than one batch get a switcher (nothing to switch
   // between otherwise). It filters the student's test list by batch.
   const showBatchSwitcher = section === "student" && batches.length > 1;
@@ -142,21 +143,7 @@ export function AppBar() {
         </nav>
 
         {/* Trailing actions */}
-        {showBatchSwitcher && (
-          <select
-            aria-label="Switch batch"
-            value={activeBatchId ?? ""}
-            onChange={(e) => setActiveBatchId(e.target.value || null)}
-            className="mr-1 max-w-[10rem] truncate rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-          >
-            <option value="">All batches</option>
-            {batches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name ?? "Batch"}
-              </option>
-            ))}
-          </select>
-        )}
+        {showBatchSwitcher && <BatchSwitcher />}
         {/* Admin-only: quick access to application settings (F17) */}
         {section === "admin" && (
           <Link

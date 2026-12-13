@@ -1297,6 +1297,12 @@ in `DECISIONS.md D40`.
   `ReviewList`. File homework lists its files with View / Download and a Mark-as-done bar.
 - **Study Material** — a search box over subject folders; the notes page shows the
   **subject name** (from the subject list) and a search over notes.
+- **Header batch switcher (multi-batch students):** the native `<select>` became a pill
+  button (`components/layout/BatchSwitcher.tsx` — layers icon, current batch or "All
+  batches", chevron). It opens a **bottom sheet on phones** / a **drop-down on wider
+  screens** listing "All batches" and every batch with its class time, a ✓ on the active
+  one, scrolling for long lists; closes on choice, outside tap or Esc. Same
+  `BatchProvider` state as before (Tailwind, like the rest of the app shell).
 - **Profile (`/student/profile`)** — avatar, name, email, phone, enrolled batches with
   class timings, notifications toggle (F15), sign out. Reached from the app-bar
   overflow menu ("My profile"). Editing these details was added in **F21**. (The Tailwind install-app button stays off this antd

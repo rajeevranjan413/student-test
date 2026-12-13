@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-13 — Better batch switcher in the student app header
+
+- For students in more than one batch, the header's plain drop-down is now a pill button
+  (layers icon, current batch or "All batches", chevron). Tapping it opens a **bottom
+  sheet on phones** or a **drop-down on computers** listing "All batches" and each batch
+  with its class time, with a ✓ on the current one; scrolls for long lists; closes on
+  choice, outside tap or Esc. Same filtering as before.
+
 ## 2026-12-13 — Tidy display for students in several batches (admin)
 
 - Student lists, phone cards and registration requests show a student's batches as
