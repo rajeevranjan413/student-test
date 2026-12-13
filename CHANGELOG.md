@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-13 — Dashboard stat cards fixed on phones
+
+- The four cards on the admin home now stack the icon above the text on phones (smaller
+  icon and number), keep equal heights in the 2×2 grid, and each shows a detail line:
+  Batches → total enrollments, Students → pending requests (an in-card tag instead of the
+  floating badge that overlapped the card), Tests/Homework → status split.
+
 ## 2026-12-13 — Status breakdown next to every test / homework count
 
 - Wherever admin screens show how many tests or homework there are, small chips now show

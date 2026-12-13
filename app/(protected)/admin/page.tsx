@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Badge, Button, Card, Col, Empty, Flex, Row, Skeleton, Space, Typography, theme } from "antd";
+import { Button, Card, Col, Empty, Flex, Row, Skeleton, Space, Tag, Typography, theme } from "antd";
 import {
   BookOutlined,
   CalendarOutlined,
@@ -270,47 +270,28 @@ function StatCard({
   note?: ReactNode;
 }) {
   const t = TONES[tone];
+  // Layout lives in globals.css (.adm-stat*): side-by-side on wide screens, icon on
+  // top on phones; every card stretches to the row height.
   return (
-    <Card hoverable onClick={onClick} styles={{ body: { padding: 20 } }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-        <span
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            width: 54,
-            height: 54,
-            flexShrink: 0,
-            borderRadius: 16,
-            fontSize: 24,
-            color: "#fff",
-            background: t.badge,
-            boxShadow: t.shadow,
-          }}
-        >
+    <Card hoverable onClick={onClick} className="adm-stat" styles={{ body: { padding: 0 } }}>
+      <div className="adm-stat-body">
+        <span className="adm-stat-icon" style={{ background: t.badge, boxShadow: t.shadow }}>
           {icon}
         </span>
         <div style={{ minWidth: 0 }}>
-          <Text type="secondary" style={{ fontSize: 13, fontWeight: 500 }}>
+          <Text type="secondary" className="adm-stat-label">
             {label}
           </Text>
-          <div
-            style={{
-              fontSize: 30,
-              fontWeight: 700,
-              lineHeight: 1.15,
-              letterSpacing: "-0.02em",
-            }}
-          >
+          <div className="adm-stat-value">
             {value}
             {suffix ? (
-              <Text type="secondary" style={{ fontSize: 15, fontWeight: 500 }}>
+              <Text type="secondary" style={{ fontSize: "0.5em", fontWeight: 500 }}>
                 {" "}
                 {suffix}
               </Text>
             ) : null}
           </div>
-          {note && <div style={{ marginTop: 6 }}>{note}</div>}
+          {note && <div className="adm-stat-note">{note}</div>}
         </div>
       </div>
     </Card>
@@ -500,33 +481,41 @@ export default function AdminHomePage() {
         ))}
       </div>
 
-      {/* Counts */}
-      <Row gutter={[16, 16]}>
+      {/* Counts — four equal-height cards (2×2 on phones, 4 across on desktop). */}
+      <Row gutter={[12, 12]} className="adm-stats">
         <Col xs={12} lg={6}>
           <StatCard
             tone="blue"
             icon={<BookOutlined />}
             label="Batches"
             value={batches.length}
+            note={
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                {batches.reduce((n, b) => n + (b.student_count ?? 0), 0)} enrollments
+              </Text>
+            }
             onClick={() => router.push("/admin/batches")}
           />
         </Col>
         <Col xs={12} lg={6}>
-          <Badge
-            count={pending}
-            offset={[-14, 14]}
-            title={`${pending} pending request${pending === 1 ? "" : "s"}`}
-            style={{ boxShadow: "none" }}
-            rootClassName="adm-badge-block"
-          >
-            <StatCard
-              tone="violet"
-              icon={<TeamOutlined />}
-              label="Students"
-              value={approved}
-              onClick={() => router.push("/admin/students")}
-            />
-          </Badge>
+          <StatCard
+            tone="violet"
+            icon={<TeamOutlined />}
+            label="Students"
+            value={approved}
+            note={
+              pending > 0 ? (
+                <Tag color="orange" icon={<UserAddOutlined />} style={{ marginInlineEnd: 0 }}>
+                  {pending} pending
+                </Tag>
+              ) : (
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  No pending requests
+                </Text>
+              )
+            }
+            onClick={() => router.push("/admin/students")}
+          />
         </Col>
         <Col xs={12} lg={6}>
           <StatCard

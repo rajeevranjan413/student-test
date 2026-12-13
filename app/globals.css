@@ -1117,10 +1117,67 @@
   background: var(--muted);
 }
 
-/* Let an antd Badge wrap a full-width card (counts badge on a stat card). */
-.adm-badge-block {
-  display: block;
+/* Dashboard stat cards (F9): equal heights; icon beside text on wide screens, icon
+   on top on phones so two cards fit side by side. */
+.adm-stats > .ant-col {
+  display: flex;
 }
+.adm-stat {
+  width: 100%;
+  height: 100%;
+}
+.adm-stat-body {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+}
+.adm-stat-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 54px;
+  height: 54px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+  font-size: 24px;
+  color: #fff;
+}
+.adm-stat-label {
+  font-size: 13px;
+  font-weight: 500;
+}
+.adm-stat-value {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+.adm-stat-note {
+  margin-top: 6px;
+}
+@media (max-width: 575px) {
+  .adm-stat-body {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 14px;
+  }
+  .adm-stat-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    font-size: 18px;
+  }
+  .adm-stat-value {
+    font-size: 24px;
+  }
+  .adm-stat-note .ant-tag {
+    font-size: 11px !important;
+    padding-inline: 5px;
+  }
+}
+
 
 /* 6. Mobile calendar / date-time popups (Ant Design DatePicker).
       The picker dropdown is portal-rendered at <body>, so it can't be styled
