@@ -16,7 +16,15 @@ import {
 import { NCMark } from "@/components/layout/NCLogo";
 import { MarketingHeader } from "@/components/marketing/MarketingHeader";
 import { getSiteGallery, getSiteHero } from "@/utils/settings";
-import { DEFAULT_GALLERY, DEFAULT_HERO, toPhoto, type SitePhoto } from "@/utils/siteImages";
+import {
+  DEFAULT_GALLERY,
+  DEFAULT_HERO,
+  PLACEHOLDER_PHOTO,
+  isRemoved,
+  toPhoto,
+  type HeroSlot,
+  type SitePhoto,
+} from "@/utils/siteImages";
 
 /**
  * Public marketing home page (`/`). Visitors only — signed-in users are sent to
@@ -32,15 +40,21 @@ import { DEFAULT_GALLERY, DEFAULT_HERO, toPhoto, type SitePhoto } from "@/utils/
 // also revalidates "/" immediately).
 export const revalidate = 300;
 
-/** Website photos from settings, or the bundled defaults (also when the DB is
- *  unreachable — e.g. at build time — so the page always renders). */
+/** Website photos from settings: unset → bundled defaults (also when the DB is
+ *  unreachable, e.g. at build time), removed/empty → the placeholder (D47). */
 async function loadSitePhotos(): Promise<{ main: SitePhoto; inset: SitePhoto; gallery: SitePhoto[] }> {
+  const slot = (s: HeroSlot, fallback: SitePhoto) =>
+    s === null ? fallback : isRemoved(s) ? PLACEHOLDER_PHOTO : toPhoto(s);
   try {
     const [hero, gallery] = await Promise.all([getSiteHero(), getSiteGallery()]);
     return {
-      main: hero.main ? toPhoto(hero.main) : DEFAULT_HERO.main,
-      inset: hero.inset ? toPhoto(hero.inset) : DEFAULT_HERO.inset,
-      gallery: gallery.length > 0 ? gallery.map(toPhoto) : DEFAULT_GALLERY,
+      main: slot(hero.main, DEFAULT_HERO.main),
+      inset: slot(hero.inset, DEFAULT_HERO.inset),
+      gallery: !gallery.custom
+        ? DEFAULT_GALLERY
+        : gallery.items.length > 0
+          ? gallery.items.map(toPhoto)
+          : [PLACEHOLDER_PHOTO],
     };
   } catch {
     return { main: DEFAULT_HERO.main, inset: DEFAULT_HERO.inset, gallery: DEFAULT_GALLERY };

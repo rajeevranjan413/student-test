@@ -192,6 +192,12 @@ same shape as homework, shared parts in `components/admin/create/*`):
    photo (AI)** or **Write a question**. AI drafts land in **"Check these"** with
    **Keep / Edit / Remove** (+ "Keep all"); written questions are ready immediately.
    A progress line shows "X of Y questions ready". Only ready questions are saved.
+   **Adding photos (D49):** two buttons — **Take photo** and **Upload from device**
+   (multiple; drag-and-drop still works on computers). *Take photo* opens the phone's
+   camera app directly (`capture="environment"`); on a computer (no coarse pointer) it
+   opens an in-app camera window (`components/admin/CameraCapture.tsx`, getUserMedia)
+   with Capture / Retake / Use photo, and explains if camera access is blocked. Shared
+   with homework, which uses the same `QuestionBuilder`.
 3. **Review & publish** — summary + **Publish now** vs **Save as draft** choice cards
    with a one-line explanation of each.
 A sticky Back / Next bar sits at the bottom (the mobile bottom nav is hidden on this
@@ -1473,19 +1479,38 @@ in `DECISIONS.md D45`.
 
 **UI (antd, `/admin/settings`):**
 - **Website hero** card: two slots — **Main photo** (the big 4:3 picture) and **Corner
-  photo** (the small 16:10 inset). Each shows the current image (custom or the bundled
-  default), **Replace**, **Use default**, and an alt-text field.
-- **Website gallery** card: up to **12** photos in display order — thumbnail, alt text,
-  move up / down, remove; **Add photos**; **Reset to default gallery** (clears the list).
+  photo** (the small 16:10 inset). Each slot is **Custom**, **Default** or **No photo**:
+  **Upload / Replace**, **Use default**, **Remove photo**, and an alt-text field.
+- **Website gallery** card: up to **12** photos in display order. The bundled default
+  photos appear as ordinary entries (tagged *Default*) so each one can be **removed** or
+  reordered like an upload; thumbnail, alt text, move up / down, remove; **Add photos**;
+  **Reset to default gallery**. Removing every photo is allowed.
+- **Placeholder:** wherever no photo is set (a removed hero slot, or an empty gallery),
+  the public page shows a branded placeholder image (`public/home/placeholder.svg`,
+  "Photos coming soon") instead of an empty gap; the admin previews show it too.
+- **Crop to fit:** a hero photo whose **aspect ratio** differs from its slot's (4:3 main,
+  16:10 corner; more than 3 % off) opens the **crop window** (`components/admin/ImageCropper.tsx`): a fixed
+  frame of the slot's shape over the photo — drag to position, slider to zoom, rule-of-
+  thirds grid — and the chosen area is exported (≤ 1600 px wide JPEG). Student banners
+  always open it with **two frames — Desktop (1200:420) and Phone (16:9)** — producing
+  both files, like the art-directed defaults; the banner then stores an optional
+  `mobileKey` and students' phones get the phone crop (`<picture>`, D48).
 - Photos are **resized in the browser** before upload (longest side ≤ 2000 px, JPEG
   q≈0.85; width/height recorded) so the public page stays fast. Each card saves on its
   own **Save** button; a short note says changes appear on the website within seconds.
-- The page header uses the shared `AdminPageHeader`; the existing **Student banners**
-  card is unchanged.
+- **One consistent Settings layout (D50):** `AdminPageHeader`, then two sections —
+  **Public website** (hero, gallery) and **Student app** (banners). Every card uses the
+  same frame (`components/admin/SettingsKit.tsx` → `SettingsCard`: icon + title, an
+  **Unsaved** tag, an item count, a one-line description, and a footer with add/reset on
+  the left and a **Save** button that is enabled only when something changed) and the
+  same photo row (`PhotoRow`: thumbnail(s), description field with a New/Default tag,
+  move up/down, remove). Banners gain reordering. Skeleton while loading; leaving the
+  page with unsaved changes asks for confirmation.
 
-**Public page (`/`):** a server component that reads the two settings (falls back to
-the bundled `public/home/site/*` photos per slot / for the whole gallery when unset or
-when the DB is unreachable, e.g. at build time). `revalidate = 300`, and saving these
+**Public page (`/`):** a server component that reads the two settings: an unset slot
+or never-edited gallery → the bundled `public/home/site/*` photos (also when the DB is
+unreachable, e.g. at build time); a removed slot or an emptied gallery → the
+placeholder. `revalidate = 300`, and saving these
 settings calls `revalidatePath("/")` so updates show immediately.
 
 **Serving (public, read-only):** `GET /api/public/site-images/[file]` streams a website
@@ -1496,7 +1521,9 @@ hero or gallery setting — nothing else in the bucket is reachable.
 
 **Rules:**
 - Writes are teacher-only (`PUT /api/admin/settings` → `siteHero`, `siteGallery`).
-  Keys must be under `settings/site/`, must exist in R2, and be ≤ 8 MB; gallery ≤ 12.
+  A photo key is either an upload under `settings/site/` (must exist in R2, ≤ 8 MB) or
+  one of the bundled default paths (fixed allowlist; size taken from the allowlist);
+  a hero slot may be `{ "removed": true }`; gallery ≤ 12 (may be empty).
   Removed/replaced photos are deleted from R2 (best-effort).
 - Upload signing gains a `site` scope (`POST /api/uploads/sign`, teacher-only,
   images only, ≤ 8 MB).
@@ -1504,8 +1531,10 @@ hero or gallery setting — nothing else in the bucket is reachable.
   elsewhere.
 
 **Acceptance:**
-- [x] Admin can replace or reset the main + corner hero photos with alt text.
-- [x] Admin can add, reorder, caption and remove gallery photos (≤ 12) or reset.
+- [x] Admin can replace, reset to default, or remove each hero photo, with alt text.
+- [x] Admin can add, reorder, caption and remove gallery photos — including the bundled
+      defaults — (≤ 12), empty the gallery, or reset it.
+- [x] A removed hero photo or an empty gallery shows the placeholder image.
 - [x] The public page shows the new photos right after saving; defaults otherwise.
 - [x] The public image route serves only referenced website photos, with long caching.
 - [x] `tsc --noEmit`, eslint (changed files), `next build` pass.

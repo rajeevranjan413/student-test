@@ -1218,3 +1218,67 @@ consistent.
   as the admin screens (`utils/people.ts`). Publishing pictures would be a privacy change.
 - Medals always carry a "1st/2nd/3rd" label; accuracy is a meter with a same-hue track;
   points stay in text colour (dataviz rules, as D44).
+
+## D47 — Default website photos are removable; empty slots show a placeholder (F25 follow-up) — DONE
+
+**Context (maintainer request, 2026-12-13):** allow removing the default images too, and
+show a placeholder image when there is no image.
+
+**Decisions:**
+- **Bundled defaults become ordinary entries.** A `SiteImage.key` may be an allowlisted
+  bundled path (`/home/site/*.jpg`) as well as an upload, so the gallery editor lists
+  the defaults like any photo — remove one, keep the rest, reorder. The server accepts
+  only paths from the fixed allowlist (no arbitrary URLs) and never deletes them.
+- **Three hero slot states:** `null` = default (unchanged meaning), an image = custom,
+  `{ removed: true }` = no photo → placeholder.
+- **Gallery `custom` flag** distinguishes "never edited / reset" (defaults) from "edited
+  to empty" (placeholder). The old reset shape (`items: []`, no flag) still means
+  defaults, so existing data is unaffected.
+- **One branded SVG placeholder** (`public/home/placeholder.svg`, light, "Photos coming
+  soon") instead of hiding sections, so the page layout never collapses.
+
+## D48 — Crop-to-fit for hero photos and student banners; banners get a phone crop (F25/F17 follow-up) — DONE
+
+**Context (maintainer request, 2026-12-13):** when the admin uploads an image whose
+aspect ratio differs from what the slot needs, show the crop area so it fits.
+
+**Decisions:**
+- **In-house cropper** (fixed-aspect frame, image panned/zoomed underneath, canvas
+  export) rather than a new dependency — the need is small and this keeps the bundle and
+  supply chain unchanged.
+- **Hero:** crop only when the photo's aspect ratio differs from the slot's by more than 3 %, otherwise upload as
+  is (resized). Output ≤ 1600 px wide JPEG.
+- **Banners:** the slider is 1200:420 on desktop and 16:9 on phones, so no single crop fits
+  both. The cropper asks for **both frames** and the banner stores `key` (wide) plus an
+  optional `mobileKey` (phone). Additive: old banners without `mobileKey` keep showing the
+  single image centre-cropped. `GET /api/student/banners` signs both, the slider already
+  serves `mobileUrl` via `<picture>`.
+- The gallery has no fixed shape (masonry), so it isn't cropped.
+
+## D49 — "Take photo" for AI question photos: native camera on phones, in-app camera on computers — DONE
+
+**Context (maintainer request, 2026-12-13):** when adding a photo to make questions,
+offer opening the camera directly as well as uploading from the device.
+
+**Decisions:**
+- **Phones:** a file input with `accept="image/*" capture="environment"` opens the rear
+  camera app directly — best focus/quality, no permission prompt in the app.
+- **Computers** ignore `capture`, so *Take photo* opens a small in-app camera
+  (`getUserMedia`, rear camera preferred) that captures a JPEG frame; the stream is
+  stopped when the window closes. If access is denied or there is no camera, it says so
+  and offers *Upload from device* instead.
+- Captured photos join the same list as uploads, so generation (`/api/generate`) is
+  unchanged.
+
+## D50 — One card frame + photo row for every Settings card — DONE
+
+**Context (maintainer request, 2026-12-13):** make the Settings page UI/UX consistent.
+
+**Decisions:**
+- Extract `SettingsCard` and `PhotoRow` (`components/admin/SettingsKit.tsx`) and build the
+  hero, gallery and banner cards from them, so header, unsaved state, save placement and
+  row controls are identical. The banners card moves to `components/admin/BannerSettingsCard.tsx`.
+- **Save is per card and enabled only when dirty**; the page tracks each card's dirty flag
+  and adds a `beforeunload` warning while anything is unsaved.
+- Banners can be reordered (slide order is what students see), matching the gallery.
+

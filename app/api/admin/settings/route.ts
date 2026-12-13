@@ -18,12 +18,14 @@ import {
   getBannerItems,
   getSiteGallery,
   getSiteHero,
+  referencedUploadKeys,
   setSettingValue,
   type BannerItem,
+  type HeroSlot,
   type SiteHero,
   type SiteImage,
 } from "@/utils/settings";
-import { SITE_FILE_RE, siteImageUrl } from "@/utils/siteImages";
+import { BUNDLED_PHOTOS, SITE_FILE_RE, isRemoved, siteImageUrl } from "@/utils/siteImages";
 import { headObject, removeObjects, signedUrl } from "@/utils/storage";
 
 function handleError(error: unknown) {
@@ -46,10 +48,13 @@ class InputError extends Error {}
 async function parseSiteImage(raw: unknown, what: string): Promise<SiteImage> {
   const r = (raw ?? {}) as Record<string, unknown>;
   const key = String(r.key ?? "").trim();
+  const alt = String(r.alt ?? "").trim().slice(0, 200);
+  // A bundled default photo (fixed allowlist, D47) — no upload to verify.
+  const bundled = BUNDLED_PHOTOS.get(key);
+  if (bundled) return { key, alt, w: bundled.w, h: bundled.h };
   // Guard the namespace so a photo can't point at any other object (e.g. a note).
   if (!key.startsWith(SITE_IMAGE_PREFIX) || !SITE_FILE_RE.test(key.slice(SITE_IMAGE_PREFIX.length)))
     throw new InputError(`The ${what} image is invalid. Please re-upload it.`);
-  const alt = String(r.alt ?? "").trim().slice(0, 200);
   const w = Math.round(Number(r.w));
   const h = Math.round(Number(r.h));
   if (!(w > 0 && w <= 10000 && h > 0 && h <= 10000))
@@ -60,7 +65,18 @@ async function parseSiteImage(raw: unknown, what: string): Promise<SiteImage> {
   return { key, alt, w, h };
 }
 
-const withUrl = (img: SiteImage | null) => (img ? { ...img, url: siteImageUrl(img.key) } : null);
+const withUrl = (img: SiteImage) => ({
+  ...img,
+  url: BUNDLED_PHOTOS.has(img.key) ? img.key : siteImageUrl(img.key),
+});
+const slotOut = (s: HeroSlot) => (s === null ? null : isRemoved(s) ? { removed: true } : withUrl(s));
+
+/** A hero slot from the body: null = default, `{ removed: true }`, or a photo. */
+async function parseSlot(raw: unknown, what: string): Promise<HeroSlot> {
+  if (!raw) return null;
+  if (typeof raw === "object" && (raw as { removed?: unknown }).removed === true) return { removed: true };
+  return parseSiteImage(raw, what);
+}
 
 // GET — current settings for the admin screen.
 export async function GET() {
@@ -70,18 +86,25 @@ export async function GET() {
     const bannerItems = await getBannerItems();
 
     // Sign a short-lived preview URL per banner (skip any object that has vanished).
+    const sign = async (key: string | undefined) => {
+      if (!key) return null;
+      try {
+        return await signedUrl(
+          { provider: "r2", path: key },
+          { bucket: SETTINGS_BUCKET, mode: "view", fileName: "banner" }
+        );
+      } catch {
+        return null;
+      }
+    };
     const banners = await Promise.all(
-      bannerItems.map(async (b) => {
-        try {
-          const url = await signedUrl(
-            { provider: "r2", path: b.key },
-            { bucket: SETTINGS_BUCKET, mode: "view", fileName: "banner" }
-          );
-          return { key: b.key, alt: b.alt, url };
-        } catch {
-          return { key: b.key, alt: b.alt, url: null };
-        }
-      })
+      bannerItems.map(async (b) => ({
+        key: b.key,
+        alt: b.alt,
+        mobileKey: b.mobileKey ?? null,
+        url: await sign(b.key),
+        mobileUrl: await sign(b.mobileKey),
+      }))
     );
 
     const [hero, gallery] = await Promise.all([getSiteHero(), getSiteGallery()]);
@@ -89,8 +112,8 @@ export async function GET() {
     return NextResponse.json({
       banners,
       maxBanners: MAX_BANNERS,
-      siteHero: { main: withUrl(hero.main), inset: withUrl(hero.inset) },
-      siteGallery: gallery.map(withUrl),
+      siteHero: { main: slotOut(hero.main), inset: slotOut(hero.inset) },
+      siteGallery: { custom: gallery.custom, items: gallery.items.map(withUrl) },
       maxGallery: MAX_GALLERY,
     });
   } catch (error) {
@@ -99,9 +122,9 @@ export async function GET() {
 }
 
 // PUT — upsert the settings present in the body:
-//   { banners?: { key: string, alt?: string }[],
-//     siteHero?: { main: SiteImage | null, inset: SiteImage | null },
-//     siteGallery?: SiteImage[] }
+//   { banners?: { key: string, alt?: string, mobileKey?: string }[],
+//     siteHero?: { main: Slot, inset: Slot }   (Slot = SiteImage | null | { removed: true }),
+//     siteGallery?: { custom: boolean, items: SiteImage[] } }
 export async function PUT(request: Request) {
   try {
     const { user } = await requireTeacher();
@@ -119,26 +142,32 @@ export async function PUT(request: Request) {
       for (const it of raw) {
         const key = String(it?.key ?? "").trim();
         const alt = String(it?.alt ?? "").trim();
+        const mobileKey = String(it?.mobileKey ?? "").trim();
         if (!key) return bad("Each banner needs an uploaded image.");
         // Guard the key namespace so a caller can't point a banner at some other
         // object (e.g. a private note) via a hand-crafted key.
-        if (!key.startsWith(`${SETTINGS_BUCKET}/banners/`))
+        const ok = (k: string) => k.startsWith(`${SETTINGS_BUCKET}/banners/`);
+        if (!ok(key) || (mobileKey && !ok(mobileKey)))
           return bad("A banner image key is invalid.");
-        items.push({ key, alt });
+        items.push({ key, alt, ...(mobileKey ? { mobileKey } : {}) });
       }
 
       // Every referenced object must actually exist in R2 (the browser uploaded it).
       for (const it of items) {
-        const head = await headObject({ provider: "r2", path: it.key });
-        if (!head) return bad("An uploaded banner image could not be found. Please re-upload.");
+        for (const k of [it.key, it.mobileKey]) {
+          if (!k) continue;
+          const head = await headObject({ provider: "r2", path: k });
+          if (!head) return bad("An uploaded banner image could not be found. Please re-upload.");
+        }
       }
 
-      // Best-effort delete of objects for slides that were removed.
+      // Best-effort delete of objects (wide + phone crops) no longer used.
+      const allKeys = (list: BannerItem[]) => list.flatMap((b) => (b.mobileKey ? [b.key, b.mobileKey] : [b.key]));
       const previous = await getBannerItems();
-      const keptKeys = new Set(items.map((i) => i.key));
-      const orphans = previous
-        .filter((p) => !keptKeys.has(p.key))
-        .map((p) => ({ provider: "r2" as const, path: p.key }));
+      const keptKeys = new Set(allKeys(items));
+      const orphans = allKeys(previous)
+        .filter((k) => !keptKeys.has(k))
+        .map((k) => ({ provider: "r2" as const, path: k }));
       if (orphans.length > 0) await removeObjects(SETTINGS_BUCKET, orphans);
 
       await setSettingValue(SETTINGS_KEYS.studentBanners, { items }, user.id);
@@ -149,22 +178,24 @@ export async function PUT(request: Request) {
     if (has("siteHero") || has("siteGallery")) {
       const [prevHero, prevGallery] = await Promise.all([getSiteHero(), getSiteGallery()]);
       let nextHero: SiteHero = prevHero;
-      let nextGallery: SiteImage[] = prevGallery;
+      let nextGallery = prevGallery;
       try {
         if (has("siteHero")) {
           const raw = (body.siteHero ?? {}) as Record<string, unknown>;
           nextHero = {
-            main: raw.main ? await parseSiteImage(raw.main, "main hero") : null,
-            inset: raw.inset ? await parseSiteImage(raw.inset, "corner hero") : null,
+            main: await parseSlot(raw.main, "main hero"),
+            inset: await parseSlot(raw.inset, "corner hero"),
           };
         }
         if (has("siteGallery")) {
-          if (!Array.isArray(body.siteGallery)) return bad("The gallery must be a list.");
-          if (body.siteGallery.length > MAX_GALLERY)
-            return bad(`The gallery can have at most ${MAX_GALLERY} photos.`);
-          nextGallery = [];
-          for (const [i, it] of (body.siteGallery as unknown[]).entries())
-            nextGallery.push(await parseSiteImage(it, `gallery #${i + 1}`));
+          const g = body.siteGallery as { custom?: unknown; items?: unknown };
+          const list = Array.isArray(g?.items) ? (g.items as unknown[]) : null;
+          if (!list) return bad("The gallery must be a list.");
+          if (list.length > MAX_GALLERY) return bad(`The gallery can have at most ${MAX_GALLERY} photos.`);
+          const items: SiteImage[] = [];
+          for (const [i, it] of list.entries()) items.push(await parseSiteImage(it, `gallery #${i + 1}`));
+          // custom:false (reset) always means "bundled defaults", whatever was sent.
+          nextGallery = g.custom === false ? { custom: false, items: [] } : { custom: true, items };
         }
       } catch (err) {
         if (err instanceof InputError) return bad(err.message);
@@ -172,15 +203,14 @@ export async function PUT(request: Request) {
       }
 
       if (has("siteHero")) await setSettingValue(SETTINGS_KEYS.siteHero, nextHero, user.id);
-      if (has("siteGallery"))
-        await setSettingValue(SETTINGS_KEYS.siteGallery, { items: nextGallery }, user.id);
+      if (has("siteGallery")) await setSettingValue(SETTINGS_KEYS.siteGallery, nextGallery, user.id);
 
-      // Best-effort delete of photos no longer used anywhere on the site.
-      const keep = new Set(
-        [nextHero.main, nextHero.inset, ...nextGallery].flatMap((x) => (x ? [x.key] : []))
-      );
-      const orphans = [prevHero.main, prevHero.inset, ...prevGallery]
-        .flatMap((x) => (x && !keep.has(x.key) ? [{ provider: "r2" as const, path: x.key }] : []));
+      // Best-effort delete of uploads no longer used anywhere on the site (bundled
+      // default photos are never touched).
+      const keep = new Set(referencedUploadKeys(nextHero, nextGallery));
+      const orphans = referencedUploadKeys(prevHero, prevGallery)
+        .filter((k) => !keep.has(k))
+        .map((k) => ({ provider: "r2" as const, path: k }));
       if (orphans.length > 0) await removeObjects(SETTINGS_BUCKET, orphans).catch(() => {});
 
       // Show the change on the public home page right away (it is ISR-cached).

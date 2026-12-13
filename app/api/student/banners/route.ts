@@ -25,17 +25,20 @@ export async function GET() {
     const signed = await Promise.all(
       items.map(async (b) => {
         try {
-          const url = await signedUrl(
-            { provider: "r2", path: b.key },
-            { bucket: SETTINGS_BUCKET, mode: "view", fileName: "banner" }
-          );
-          return { url, alt: b.alt };
+          const sign = (path: string) =>
+            signedUrl({ provider: "r2", path }, { bucket: SETTINGS_BUCKET, mode: "view", fileName: "banner" });
+          const url = await sign(b.key);
+          // Optional 16:9 phone crop (D48); the slider serves it via <picture>.
+          const mobileUrl = b.mobileKey ? await sign(b.mobileKey).catch(() => undefined) : undefined;
+          return { url, alt: b.alt, ...(mobileUrl ? { mobileUrl } : {}) };
         } catch {
           return null;
         }
       })
     );
-    const banners = signed.filter((b): b is { url: string; alt: string } => b !== null);
+    const banners = signed.filter(
+      (b): b is { url: string; alt: string; mobileUrl?: string } => b !== null
+    );
 
     // If every configured object failed to sign, fall back to the bundled set.
     if (banners.length === 0) {

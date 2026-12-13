@@ -24,11 +24,13 @@ import {
   EditOutlined,
   FormOutlined,
   InboxOutlined,
+  PictureOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
 import { DIFFICULTY_COLORS } from "@/utils/constants";
 import { QuestionEditorModal, OPTION_KEYS } from "@/components/admin/QuestionEditorModal";
 import { QuestionContent } from "@/components/QuestionContent";
+import { CameraCapture } from "@/components/admin/CameraCapture";
 import { ChoiceCard, ChoiceGrid } from "./CreateWizard";
 
 const { Text, Title } = Typography;
@@ -84,6 +86,35 @@ export function QuestionBuilder({
   const [generating, setGenerating] = useState(false);
   const [editing, setEditing] = useState<{ q: BuilderQuestion; from: "new" | "pending" | "ready" } | null>(null);
   const reviewRef = useRef<HTMLDivElement>(null);
+  // Photo sources (D49): native camera on phones, in-app camera on computers, or files.
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+
+  const addPhotos = (list: File[]) => {
+    const images = list.filter((f) => f.type.startsWith("image/"));
+    if (images.length < list.length) message.warning("Only image files can be used.");
+    if (images.length === 0) return;
+    setFiles((prev) => [
+      ...prev,
+      ...images.map(
+        (file, i): UploadFile => ({
+          uid: `${Date.now()}-${i}-${Math.random().toString(36).slice(2)}`,
+          name: file.name,
+          status: "done",
+          originFileObj: file as UploadFile["originFileObj"],
+          thumbUrl: URL.createObjectURL(file),
+        })
+      ),
+    ]);
+  };
+
+  const takePhoto = () => {
+    // Phones/tablets: open the camera app directly. Computers ignore `capture`, so
+    // they get the in-app camera window instead.
+    if (window.matchMedia?.("(pointer: coarse)").matches) cameraInputRef.current?.click();
+    else setCameraOpen(true);
+  };
 
   const generate = async () => {
     if (files.length === 0) {
@@ -184,20 +215,75 @@ export function QuestionBuilder({
 
       {showAi && (
         <Card style={{ marginTop: 12 }} styles={{ body: { padding: 16 } }}>
+          <Text strong style={{ display: "block", marginBottom: 8 }}>
+            Add photos of handwritten notes or printed book pages
+          </Text>
+          <div className="qb-photo-actions">
+            <Button size="large" type="primary" icon={<CameraOutlined />} onClick={takePhoto}>
+              Take photo
+            </Button>
+            <Button size="large" icon={<PictureOutlined />} onClick={() => fileInputRef.current?.click()}>
+              Upload from device
+            </Button>
+          </div>
+          {/* Hidden pickers: rear camera (phones) and multi-select files. */}
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+            onChange={(e) => {
+              addPhotos(Array.from(e.target.files ?? []));
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              addPhotos(Array.from(e.target.files ?? []));
+              e.target.value = "";
+            }}
+          />
+          {/* Computers can also drag photos in (hidden on touch screens). */}
           <Upload.Dragger
             multiple
             accept="image/*"
-            listType="picture"
-            fileList={files}
-            beforeUpload={() => false}
-            onChange={({ fileList }) => setFiles(fileList)}
+            showUploadList={false}
+            openFileDialogOnClick={false}
+            beforeUpload={(file) => {
+              addPhotos([file as unknown as File]);
+              return false;
+            }}
+            className="qb-drop"
+            style={{ marginTop: 12 }}
           >
-            <p className="ant-upload-drag-icon">
+            <p className="ant-upload-drag-icon" style={{ marginBottom: 4 }}>
               <InboxOutlined />
             </p>
-            <p className="ant-upload-text">Tap to add photo(s)</p>
-            <p className="ant-upload-hint">Handwritten notes or printed book pages</p>
+            <p className="ant-upload-hint">or drag &amp; drop photos here</p>
           </Upload.Dragger>
+          {files.length > 0 && (
+            <Upload
+              listType="picture"
+              fileList={files}
+              onRemove={(f) => {
+                if (f.thumbUrl?.startsWith("blob:")) URL.revokeObjectURL(f.thumbUrl);
+                setFiles((prev) => prev.filter((x) => x.uid !== f.uid));
+              }}
+              style={{ marginTop: 12 }}
+            />
+          )}
+          <CameraCapture
+            open={cameraOpen}
+            onClose={() => setCameraOpen(false)}
+            onCapture={(file) => addPhotos([file])}
+            onUploadInstead={() => fileInputRef.current?.click()}
+          />
           <Flex gap={12} wrap style={{ marginTop: 16 }}>
             <div style={{ flex: "0 0 140px" }}>
               <Text>How many questions?</Text>

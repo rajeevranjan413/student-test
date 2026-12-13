@@ -346,15 +346,19 @@ only.
 | `updated_by` | uuid | → users; who last changed it |
 
 A small key-value store the admin edits from `/admin/settings` (no redeploy). Keys:
-- `student_banners` → `{ "items": [ { "key": "<r2 object key>", "alt": "<text>" } ] }` —
+- `student_banners` → `{ "items": [ { "key": "<r2 object key>", "alt": "<text>",
+  "mobileKey"?: "<r2 object key>" } ] }` (`mobileKey` = optional 16:9 phone crop, D48) —
   the student home carousel slides (F12). Image bytes live in the private R2 bucket
   under `settings/banners/`; absent ⇒ the student home shows the bundled
   `public/home/*` defaults. `GET /api/student/banners` serves signed URLs so students
   never see this collection.
-- `site_hero` → `{ "main": SiteImage | null, "inset": SiteImage | null }` and
-  `site_gallery` → `{ "items": SiteImage[] }` (≤ 12), where `SiteImage = { "key",
-  "alt", "w", "h" }` — the public home page photos (F25). Bytes under `settings/site/`;
-  a null slot / empty list ⇒ the bundled `public/home/site/*` photos. Served publicly
+- `site_hero` → `{ "main": Slot, "inset": Slot }` with `Slot = SiteImage | null |
+  { "removed": true }`, and `site_gallery` → `{ "items": SiteImage[], "custom": bool }`
+  (≤ 12), where `SiteImage = { "key", "alt", "w", "h" }` — the public home page photos
+  (F25). `key` is an upload under `settings/site/` **or** a bundled default path
+  (`/home/site/*.jpg`, allowlisted). `null` slot ⇒ bundled default; `removed` ⇒
+  placeholder. Gallery: missing doc, or `items: []` without `custom: true` (the pre-D47
+  "reset" shape) ⇒ bundled defaults; `custom: true` + empty ⇒ placeholder. Served publicly
   only through `GET /api/public/site-images/[file]`, which checks the key is currently
   referenced here.
 

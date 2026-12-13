@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 2026-12-13 — Removable default photos, crop-to-fit, camera capture, consistent Settings
+
+- **Website photos (D47):** default photos are now ordinary entries — remove any of
+  them, reorder, or empty the gallery. Each hero slot can be Custom, Default or
+  **No photo**. Wherever there's no photo, the site shows a branded "Photos coming soon"
+  placeholder (`public/home/placeholder.svg`).
+- **Crop to fit (D48):** a hero photo whose aspect ratio doesn't match its slot (4:3 /
+  16:10) opens a crop window — drag to position, zoom slider, thirds grid. Student
+  banners are cropped twice (desktop 1200:420 + phone 16:9) and phones now get the phone
+  crop; banners store an optional `mobileKey`.
+- **Camera for AI questions (D49):** "Make questions from a photo" now has **Take photo**
+  (phone camera app directly; an in-app camera window on computers) and **Upload from
+  device** (multiple); drag-and-drop still works on computers.
+- **Consistent Settings page (D50):** sections "Public website" and "Student app"; every
+  card shares one frame (Unsaved tag, count, Save enabled only after a change) and one
+  photo row (description, New/Default tag, move up/down, remove). Banners can now be
+  reordered; skeleton while loading; leaving with unsaved changes asks first.
+
 ## 2026-12-13 — Leaderboard (Ranks) refresh (F26)
 
 - Matches the student panel: same header, error/retry and list-row style.

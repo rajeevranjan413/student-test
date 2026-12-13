@@ -18,14 +18,6 @@ export function siteImageUrl(key: string): string {
   return `/api/public/site-images/${encodeURIComponent(key.slice(SITE_IMAGE_PREFIX.length))}`;
 }
 
-export const toPhoto = (img: SiteImage): SitePhoto => ({
-  src: siteImageUrl(img.key),
-  alt: img.alt,
-  w: img.w,
-  h: img.h,
-  custom: true,
-});
-
 const local = (src: string, w: number, h: number, alt: string): SitePhoto => ({
   src,
   w,
@@ -56,6 +48,39 @@ export const DEFAULT_GALLERY: SitePhoto[] = [
   local("/home/site/felicitation-day.jpg", 1280, 960, "Felicitation day at the center"),
   local("/home/site/award.jpg", 1200, 1600, "Neeraj Sir presenting an award to a student"),
 ];
+
+/**
+ * Allowlist of bundled photos that may be stored as a `SiteImage.key` (D47), so the
+ * defaults can be removed/reordered like uploads. Keyed by path → its true size.
+ */
+export const BUNDLED_PHOTOS: ReadonlyMap<string, SitePhoto> = new Map(
+  [DEFAULT_HERO.main, DEFAULT_HERO.inset, ...DEFAULT_GALLERY].map((p) => [p.src, p])
+);
+
+export const isBundledKey = (key: string) => BUNDLED_PHOTOS.has(key);
+
+/** A stored photo → something renderable (bundled paths stay optimisable). */
+export const toPhoto = (img: SiteImage): SitePhoto =>
+  isBundledKey(img.key)
+    ? { src: img.key, alt: img.alt, w: img.w, h: img.h, custom: false }
+    : { src: siteImageUrl(img.key), alt: img.alt, w: img.w, h: img.h, custom: true };
+
+/** A bundled photo as a stored entry (the editor lists defaults this way). */
+export const bundledAsImage = (p: SitePhoto): SiteImage => ({ key: p.src, alt: p.alt, w: p.w, h: p.h });
+
+/** Shown wherever no photo is set (removed hero slot, emptied gallery). SVG → unoptimized. */
+export const PLACEHOLDER_PHOTO: SitePhoto = {
+  src: "/home/placeholder.svg",
+  w: 1600,
+  h: 1200,
+  alt: "Photos coming soon",
+  custom: true,
+};
+
+/** A hero slot as stored: default (null), removed, or a photo. */
+export type HeroSlot = SiteImage | null | { removed: true };
+export const isRemoved = (s: HeroSlot): s is { removed: true } =>
+  !!s && typeof s === "object" && "removed" in s && s.removed === true;
 
 /**
  * Browser-only: shrink a picked photo to ≤ `max` px on its longest side as a JPEG, and

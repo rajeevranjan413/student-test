@@ -914,6 +914,63 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 35%, transparent);
 }
 
+/* AI question photos (D49): Take photo / Upload buttons + desktop-only drop zone. */
+.qb-photo-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 380px) {
+  .qb-photo-actions {
+    grid-template-columns: 1fr;
+  }
+}
+@media (pointer: coarse) {
+  .qb-drop {
+    display: none !important;
+  }
+}
+
+/* In-app camera stage (components/admin/CameraCapture.tsx). */
+.cam-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #0b0b0f;
+  aspect-ratio: 16 / 9;
+}
+.cam-stage video,
+.cam-stage img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Crop-to-fit frame (components/admin/ImageCropper.tsx, D48). */
+.crop-frame {
+  position: relative;
+  max-width: 100%;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: 12px;
+  cursor: grab;
+  touch-action: none;
+  background: repeating-conic-gradient(#e5e7eb 0% 25%, #f8fafc 0% 50%) 50% / 20px 20px;
+  box-shadow: 0 0 0 2px var(--primary);
+}
+.crop-frame:active {
+  cursor: grabbing;
+}
+/* Rule-of-thirds guides. */
+.crop-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(to right, transparent calc(33.33% - 0.5px), rgba(255, 255, 255, 0.7) calc(33.33% - 0.5px), rgba(255, 255, 255, 0.7) calc(33.33% + 0.5px), transparent calc(33.33% + 0.5px), transparent calc(66.66% - 0.5px), rgba(255, 255, 255, 0.7) calc(66.66% - 0.5px), rgba(255, 255, 255, 0.7) calc(66.66% + 0.5px), transparent calc(66.66% + 0.5px)),
+    linear-gradient(to bottom, transparent calc(33.33% - 0.5px), rgba(255, 255, 255, 0.7) calc(33.33% - 0.5px), rgba(255, 255, 255, 0.7) calc(33.33% + 0.5px), transparent calc(33.33% + 0.5px), transparent calc(66.66% - 0.5px), rgba(255, 255, 255, 0.7) calc(66.66% - 0.5px), rgba(255, 255, 255, 0.7) calc(66.66% + 0.5px), transparent calc(66.66% + 0.5px));
+}
+
 /* A whole-row link inside a card (e.g. a student's batches). */
 .adm-link-row {
   display: flex;

@@ -1,47 +1,52 @@
 "use client";
 
-import { useState } from "react";
-import { App, Button, Card, Empty, Flex, Input, Space, Tag, Typography, Upload } from "antd";
+import { useEffect, useState } from "react";
+import { App, Button, Flex, Input, Tag, Typography, Upload } from "antd";
 import type { UploadFile } from "antd";
 import {
-  ArrowDownOutlined,
-  ArrowUpOutlined,
   DeleteOutlined,
   GlobalOutlined,
   PictureOutlined,
   PlusOutlined,
   ReloadOutlined,
-  SaveOutlined,
+  StopOutlined,
   UploadOutlined,
 } from "@ant-design/icons";
 import { uploadFilesDirect } from "@/utils/uploadClient";
-import { DEFAULT_GALLERY, DEFAULT_HERO, resizeForWeb, type SitePhoto } from "@/utils/siteImages";
+import {
+  DEFAULT_GALLERY,
+  DEFAULT_HERO,
+  PLACEHOLDER_PHOTO,
+  isBundledKey,
+  resizeForWeb,
+} from "@/utils/siteImages";
+import { ImageCropper, imageAspect, type CropShape } from "./ImageCropper";
+import { DefaultTag, NewTag, PhotoRow, SettingsCard, moveItem, putSettings } from "./SettingsKit";
 
-const { Text, Paragraph } = Typography;
+const { Text } = Typography;
 
 /**
- * Admin website-photo settings (F25): the public home page's two hero photos and its
- * gallery. Photos are resized in the browser, uploaded straight to R2 (`site` scope),
- * then saved via `PUT /api/admin/settings`, which revalidates the home page.
+ * Admin website-photo settings (F25 + D47/D48/D50): the public home page's two hero
+ * photos and its gallery, built on the shared SettingsCard / PhotoRow. Bundled defaults
+ * are ordinary, removable entries; a removed slot or empty gallery shows a placeholder.
+ * Hero photos whose aspect ratio doesn't match the slot open the crop window. New
+ * photos upload straight to R2 (`site` scope), then save via `PUT /api/admin/settings`,
+ * which revalidates the home page.
  */
 
-/** A saved photo from the API (has a key + public preview URL). */
+/** A saved photo from the API (has a key + preview URL; key may be a bundled path). */
 export type SavedSiteImage = { key: string; alt: string; w: number; h: number; url: string };
+export type SavedHeroSlot = SavedSiteImage | { removed: true } | null;
+export type SavedGallery = { custom: boolean; items: SavedSiteImage[] };
 
 /** A photo in the editor: saved (key) or freshly picked (file). */
-type Item = {
-  id: string;
-  alt: string;
-  w: number;
-  h: number;
-  preview: string;
-  key?: string;
-  file?: File;
-};
+type Item = { id: string; alt: string; w: number; h: number; preview: string; key?: string; file?: File };
 
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const fromSaved = (s: SavedSiteImage): Item => ({ id: s.key, key: s.key, alt: s.alt, w: s.w, h: s.h, preview: s.url });
+const isRemovedSlot = (s: SavedHeroSlot): s is { removed: true } => !!s && "removed" in s;
 const ACCEPT = "image/png,image/jpeg,image/webp";
+const ASPECT_TOLERANCE = 0.03;
 
 /** Upload every new file in `items` (one signing call), returning items with keys. */
 async function uploadNew(items: Item[]): Promise<{ key: string; alt: string; w: number; h: number }[]> {
@@ -51,56 +56,91 @@ async function uploadNew(items: Item[]): Promise<{ key: string; alt: string; w: 
   return items.map((i) => ({ key: i.key ?? keys[n++].key, alt: i.alt.trim(), w: i.w, h: i.h }));
 }
 
-async function putSettings(body: unknown) {
-  const res = await fetch("/api/admin/settings", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Failed to save.");
+/** Report a card's unsaved state to the page (for the leave-page warning). */
+function useReportDirty(dirty: boolean, onDirtyChange?: (dirty: boolean) => void) {
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 }
-
-const thumb: React.CSSProperties = {
-  width: 88,
-  height: 66,
-  objectFit: "cover",
-  borderRadius: 10,
-  background: "rgba(0,0,0,0.05)",
-  flex: "0 0 auto",
-};
 
 // ---------------------------------------------------------------------------
 
 type Slot = "main" | "inset";
-const SLOT_INFO: Record<Slot, { label: string; hint: string; ratio: string }> = {
-  main: { label: "Main photo", hint: "The large picture beside the headline (shown 4:3).", ratio: "4 / 3" },
-  inset: { label: "Corner photo", hint: "The small overlapping picture (shown 16:10).", ratio: "16 / 10" },
+type SlotState = { mode: "default" } | { mode: "none" } | { mode: "custom"; item: Item };
+
+const SLOT_INFO: Record<Slot, { label: string; hint: string; ratio: string; shape: CropShape }> = {
+  main: {
+    label: "Main photo",
+    hint: "The large picture beside the headline (4:3).",
+    ratio: "4 / 3",
+    shape: { id: "main", label: "Main photo · 4:3", aspect: 4 / 3, maxW: 1600 },
+  },
+  inset: {
+    label: "Corner photo",
+    hint: "The small overlapping picture (16:10).",
+    ratio: "16 / 10",
+    shape: { id: "inset", label: "Corner photo · 16:10", aspect: 16 / 10, maxW: 1280 },
+  },
 };
+// Stable arrays for the cropper (it reloads when `shapes` changes identity).
+const SLOT_SHAPES: Record<Slot, CropShape[]> = {
+  main: [SLOT_INFO.main.shape],
+  inset: [SLOT_INFO.inset.shape],
+};
+
+const toSlotState = (s: SavedHeroSlot): SlotState =>
+  s === null ? { mode: "default" } : isRemovedSlot(s) ? { mode: "none" } : { mode: "custom", item: fromSaved(s) };
 
 export function SiteHeroCard({
   initial,
   onSaved,
+  onDirtyChange,
 }: {
-  initial: { main: SavedSiteImage | null; inset: SavedSiteImage | null };
+  initial: { main: SavedHeroSlot; inset: SavedHeroSlot };
   onSaved: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { message } = App.useApp();
-  const [slots, setSlots] = useState<Record<Slot, Item | null>>({
-    main: initial.main ? fromSaved(initial.main) : null,
-    inset: initial.inset ? fromSaved(initial.inset) : null,
+  const [slots, setSlots] = useState<Record<Slot, SlotState>>({
+    main: toSlotState(initial.main),
+    inset: toSlotState(initial.inset),
   });
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [cropping, setCropping] = useState<{ slot: Slot; file: File } | null>(null);
+  useReportDirty(dirty, onDirtyChange);
 
+  const setSlot = (slot: Slot, state: SlotState) => {
+    setSlots((s) => ({ ...s, [slot]: state }));
+    setDirty(true);
+  };
+
+  const applyFile = (slot: Slot, file: File, w: number, h: number) => {
+    const prev = slots[slot];
+    setSlot(slot, {
+      mode: "custom",
+      item: {
+        id: uid(),
+        file,
+        w,
+        h,
+        preview: URL.createObjectURL(file),
+        alt: prev.mode === "custom" ? prev.item.alt : "",
+      },
+    });
+  };
+
+  // Aspect ratio matches (±3 %) → just resize; otherwise ask the admin to crop.
   const pick = async (slot: Slot, file: File) => {
     try {
-      const r = await resizeForWeb(file);
-      setSlots((s) => ({
-        ...s,
-        [slot]: { id: uid(), file: r.file, w: r.w, h: r.h, preview: URL.createObjectURL(r.file), alt: s[slot]?.alt ?? "" },
-      }));
-      setDirty(true);
+      const target = SLOT_INFO[slot].shape.aspect;
+      const aspect = await imageAspect(file);
+      if (Math.abs(aspect - target) / target <= ASPECT_TOLERANCE) {
+        const r = await resizeForWeb(file, SLOT_INFO[slot].shape.maxW);
+        applyFile(slot, r.file, r.w, r.h);
+      } else {
+        setCropping({ slot, file });
+      }
     } catch (e) {
       message.error(e instanceof Error ? e.message : "That image could not be used.");
     }
@@ -109,13 +149,14 @@ export function SiteHeroCard({
   const save = async () => {
     setSaving(true);
     try {
-      const order: Slot[] = ["main", "inset"];
-      const present = order.filter((s) => slots[s]);
-      const uploaded = await uploadNew(present.map((s) => slots[s] as Item));
       const body: Record<Slot, unknown> = { main: null, inset: null };
-      present.forEach((s, i) => (body[s] = uploaded[i]));
+      for (const slot of ["main", "inset"] as Slot[]) {
+        const s = slots[slot];
+        if (s.mode === "none") body[slot] = { removed: true };
+        else if (s.mode === "custom") body[slot] = (await uploadNew([s.item]))[0];
+      }
       await putSettings({ siteHero: body });
-      message.success("Website hero updated — it's live on the home page.");
+      message.success("Website hero saved — it's live on the home page.");
       setDirty(false);
       onSaved();
     } catch (e) {
@@ -126,37 +167,43 @@ export function SiteHeroCard({
   };
 
   return (
-    <Card
-      style={{ marginTop: 16 }}
-      title={
-        <Space>
-          <GlobalOutlined />
-          Website hero
-        </Space>
-      }
-      extra={dirty ? <Tag color="gold">Unsaved</Tag> : null}
+    <SettingsCard
+      icon={<GlobalOutlined />}
+      title="Hero photos"
+      description="The two photos at the top of your home page. If a photo's shape doesn't fit, you'll choose the crop. Removed photos show a “Photos coming soon” placeholder."
+      dirty={dirty}
+      onSave={save}
+      saving={saving}
+      saveLabel="Save hero"
     >
-      <Paragraph type="secondary" style={{ marginTop: 0 }}>
-        The two photos at the top of your public home page. Use clear, bright photos with people in
-        the middle; large photos are resized automatically.
-      </Paragraph>
       <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 260px), 1fr))" }}>
         {(["main", "inset"] as Slot[]).map((slot) => {
-          const item = slots[slot];
-          const fallback: SitePhoto = DEFAULT_HERO[slot];
+          const s = slots[slot];
+          const preview =
+            s.mode === "custom" ? s.item.preview : s.mode === "none" ? PLACEHOLDER_PHOTO.src : DEFAULT_HERO[slot].src;
           return (
             <div key={slot}>
               <Flex justify="space-between" align="baseline" gap={8}>
                 <Text strong>{SLOT_INFO[slot].label}</Text>
-                {item ? <Tag color="blue">Custom</Tag> : <Tag>Default</Tag>}
+                {s.mode === "custom" ? (
+                  <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+                    Custom
+                  </Tag>
+                ) : s.mode === "none" ? (
+                  <Tag icon={<StopOutlined />} style={{ marginInlineEnd: 0 }}>
+                    No photo
+                  </Tag>
+                ) : (
+                  <DefaultTag />
+                )}
               </Flex>
               <Text type="secondary" style={{ fontSize: 12.5 }}>
                 {SLOT_INFO[slot].hint}
               </Text>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={item?.preview ?? fallback.src}
-                alt={item?.alt || fallback.alt}
+                src={preview}
+                alt=""
                 style={{
                   display: "block",
                   width: "100%",
@@ -165,18 +212,14 @@ export function SiteHeroCard({
                   borderRadius: 12,
                   margin: "8px 0",
                   background: "rgba(0,0,0,0.05)",
-                  opacity: item ? 1 : 0.75,
                 }}
               />
-              {item && (
+              {s.mode === "custom" && (
                 <Input
-                  value={item.alt}
+                  value={s.item.alt}
                   maxLength={200}
-                  placeholder="Describe the photo (for screen readers & search)"
-                  onChange={(e) => {
-                    setSlots((s) => ({ ...s, [slot]: { ...(s[slot] as Item), alt: e.target.value } }));
-                    setDirty(true);
-                  }}
+                  placeholder="Describe the photo (shown to screen readers)"
+                  onChange={(e) => setSlot(slot, { mode: "custom", item: { ...s.item, alt: e.target.value } })}
                   style={{ marginBottom: 8 }}
                 />
               )}
@@ -190,17 +233,16 @@ export function SiteHeroCard({
                     return false;
                   }}
                 >
-                  <Button icon={<UploadOutlined />}>{item ? "Replace" : "Upload photo"}</Button>
+                  <Button icon={<UploadOutlined />}>{s.mode === "custom" ? "Replace" : "Upload"}</Button>
                 </Upload>
-                {item && (
-                  <Button
-                    icon={<ReloadOutlined />}
-                    onClick={() => {
-                      setSlots((s) => ({ ...s, [slot]: null }));
-                      setDirty(true);
-                    }}
-                  >
+                {s.mode !== "default" && (
+                  <Button icon={<ReloadOutlined />} onClick={() => setSlot(slot, { mode: "default" })}>
                     Use default
+                  </Button>
+                )}
+                {s.mode !== "none" && (
+                  <Button danger icon={<DeleteOutlined />} onClick={() => setSlot(slot, { mode: "none" })}>
+                    Remove
                   </Button>
                 )}
               </Flex>
@@ -208,34 +250,55 @@ export function SiteHeroCard({
           );
         })}
       </div>
-      <Flex justify="flex-end" style={{ marginTop: 16 }}>
-        <Button type="primary" icon={<SaveOutlined />} loading={saving} disabled={!dirty} onClick={save}>
-          Save hero
-        </Button>
-      </Flex>
-    </Card>
+
+      <ImageCropper
+        file={cropping?.file ?? null}
+        shapes={cropping ? SLOT_SHAPES[cropping.slot] : SLOT_SHAPES.main}
+        title={cropping ? `Crop — ${SLOT_INFO[cropping.slot].label}` : "Crop photo"}
+        onCancel={() => setCropping(null)}
+        onDone={([r]) => {
+          if (cropping) applyFile(cropping.slot, r.file, r.w, r.h);
+          setCropping(null);
+        }}
+      />
+    </SettingsCard>
   );
 }
 
 // ---------------------------------------------------------------------------
 
+const DEFAULT_ITEMS: Item[] = DEFAULT_GALLERY.map((p) => ({
+  id: p.src,
+  key: p.src,
+  alt: p.alt,
+  w: p.w,
+  h: p.h,
+  preview: p.src,
+}));
+
 export function SiteGalleryCard({
   initial,
   max,
   onSaved,
+  onDirtyChange,
 }: {
-  initial: SavedSiteImage[];
+  initial: SavedGallery;
   max: number;
   onSaved: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { message } = App.useApp();
-  const [items, setItems] = useState<Item[]>(() => initial.map(fromSaved));
+  // Never edited → the defaults, listed as ordinary removable entries (D47).
+  const [items, setItems] = useState<Item[]>(() => (initial.custom ? initial.items.map(fromSaved) : DEFAULT_ITEMS));
+  const [reset, setReset] = useState(!initial.custom);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [processing, setProcessing] = useState(0);
+  useReportDirty(dirty, onDirtyChange);
 
   const update = (fn: (prev: Item[]) => Item[]) => {
     setItems(fn);
+    setReset(false);
     setDirty(true);
   };
 
@@ -255,23 +318,17 @@ export function SiteGalleryCard({
     }
   };
 
-  const move = (i: number, d: -1 | 1) =>
-    update((prev) => {
-      const next = [...prev];
-      const j = i + d;
-      if (j < 0 || j >= next.length) return prev;
-      [next[i], next[j]] = [next[j], next[i]];
-      return next;
-    });
-
   const save = async () => {
     setSaving(true);
     try {
-      const uploaded = await uploadNew(items);
-      await putSettings({ siteGallery: uploaded });
-      message.success(
-        uploaded.length ? "Gallery updated — it's live on the home page." : "Gallery reset to the default photos."
-      );
+      if (reset) {
+        await putSettings({ siteGallery: { custom: false, items: [] } });
+        message.success("Gallery reset to the default photos.");
+      } else {
+        const uploaded = await uploadNew(items);
+        await putSettings({ siteGallery: { custom: true, items: uploaded } });
+        message.success(uploaded.length ? "Gallery saved — it's live on the home page." : "Gallery emptied — visitors see a placeholder.");
+      }
       setDirty(false);
       onSaved();
     } catch (e) {
@@ -284,80 +341,18 @@ export function SiteGalleryCard({
   const full = items.length >= max;
 
   return (
-    <Card
-      style={{ marginTop: 16 }}
-      title={
-        <Space>
-          <PictureOutlined />
-          Website gallery
-        </Space>
-      }
-      extra={
-        <Space>
-          {dirty && <Tag color="gold">Unsaved</Tag>}
-          <Text type="secondary">
-            {items.length}/{max}
-          </Text>
-        </Space>
-      }
-    >
-      <Paragraph type="secondary" style={{ marginTop: 0 }}>
-        The &ldquo;Life at the center&rdquo; photo wall on your home page, in this order. Any shape works —
-        portrait and landscape photos mix well.
-      </Paragraph>
-
-      {items.length === 0 ? (
-        <div>
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="No custom gallery — visitors see these default photos."
-            style={{ margin: "8px 0 12px" }}
-          />
-          <Flex gap={8} wrap style={{ opacity: 0.7 }}>
-            {DEFAULT_GALLERY.map((g) => (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img key={g.src} src={g.src} alt={g.alt} style={{ ...thumb, width: 64, height: 48 }} />
-            ))}
-          </Flex>
-        </div>
-      ) : (
-        <Flex vertical gap={10}>
-          {items.map((it, i) => (
-            <Flex key={it.id} gap={10} align="center" wrap>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={it.preview} alt={it.alt} style={thumb} />
-              <Input
-                value={it.alt}
-                maxLength={200}
-                placeholder="Caption / description"
-                onChange={(e) => update((prev) => prev.map((x) => (x.id === it.id ? { ...x, alt: e.target.value } : x)))}
-                suffix={it.file ? <Tag color="green" style={{ marginInlineEnd: 0 }}>new</Tag> : null}
-                style={{ flex: "1 1 180px" }}
-              />
-              <Space size={2}>
-                <Button type="text" icon={<ArrowUpOutlined />} aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)} />
-                <Button
-                  type="text"
-                  icon={<ArrowDownOutlined />}
-                  aria-label="Move down"
-                  disabled={i === items.length - 1}
-                  onClick={() => move(i, 1)}
-                />
-                <Button
-                  type="text"
-                  danger
-                  icon={<DeleteOutlined />}
-                  aria-label="Remove photo"
-                  onClick={() => update((prev) => prev.filter((x) => x.id !== it.id))}
-                />
-              </Space>
-            </Flex>
-          ))}
-        </Flex>
-      )}
-
-      <Flex justify="space-between" gap={8} wrap style={{ marginTop: 16 }}>
-        <Space wrap>
+    <SettingsCard
+      icon={<PictureOutlined />}
+      title="Gallery"
+      description="The “Life at the center” photo wall on your home page, in this order. Default photos can be removed like any other; any shape works. With no photos, visitors see a placeholder."
+      dirty={dirty}
+      count={`${items.length}/${max}`}
+      onSave={save}
+      saving={saving}
+      saveLabel="Save gallery"
+      saveDisabled={processing > 0}
+      footerLeft={
+        <>
           <Upload
             accept={ACCEPT}
             multiple
@@ -376,16 +371,48 @@ export function SiteGalleryCard({
               Add photos
             </Button>
           </Upload>
-          {items.length > 0 && (
-            <Button icon={<ReloadOutlined />} onClick={() => update(() => [])}>
-              Reset to default gallery
+          {!reset && (
+            <Button
+              icon={<ReloadOutlined />}
+              onClick={() => {
+                setItems(DEFAULT_ITEMS);
+                setReset(true);
+                setDirty(true);
+              }}
+            >
+              Reset to defaults
             </Button>
           )}
-        </Space>
-        <Button type="primary" icon={<SaveOutlined />} loading={saving} disabled={!dirty || processing > 0} onClick={save}>
-          Save gallery
-        </Button>
-      </Flex>
-    </Card>
+        </>
+      }
+    >
+      {items.length === 0 ? (
+        <Flex align="center" gap={12} style={{ padding: "4px 0" }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={PLACEHOLDER_PHOTO.src}
+            alt=""
+            style={{ width: 88, height: 60, objectFit: "cover", borderRadius: 10 }}
+          />
+          <Text type="secondary">No photos — the website shows this placeholder.</Text>
+        </Flex>
+      ) : (
+        <Flex vertical gap={10}>
+          {items.map((it, i) => (
+            <PhotoRow
+              key={it.id}
+              src={it.preview}
+              alt={it.alt}
+              onAlt={(v) => update((prev) => prev.map((x) => (x.id === it.id ? { ...x, alt: v } : x)))}
+              tag={it.file ? <NewTag /> : it.key && isBundledKey(it.key) ? <DefaultTag /> : null}
+              index={i}
+              total={items.length}
+              onMove={(idx, d) => update((prev) => moveItem(prev, idx, d))}
+              onRemove={() => update((prev) => prev.filter((x) => x.id !== it.id))}
+            />
+          ))}
+        </Flex>
+      )}
+    </SettingsCard>
   );
 }

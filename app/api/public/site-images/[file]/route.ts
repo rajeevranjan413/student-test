@@ -1,4 +1,4 @@
-import { getSiteGallery, getSiteHero } from "@/utils/settings";
+import { getSiteGallery, getSiteHero, referencedUploadKeys } from "@/utils/settings";
 import { SITE_FILE_RE, SITE_IMAGE_PREFIX } from "@/utils/siteImages";
 import { readObject } from "@/utils/storage";
 
@@ -17,9 +17,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ file: s
 
   try {
     const [hero, gallery] = await Promise.all([getSiteHero(), getSiteGallery()]);
-    const referenced =
-      hero.main?.key === key || hero.inset?.key === key || gallery.some((g) => g.key === key);
-    if (!referenced) return new Response("Not found", { status: 404 });
+    if (!referencedUploadKeys(hero, gallery).includes(key))
+      return new Response("Not found", { status: 404 });
 
     const obj = await readObject({ provider: "r2", path: key });
     if (!obj) return new Response("Not found", { status: 404 });
