@@ -481,9 +481,9 @@ function QuestionCard({
   return (
     <Card size="small" style={tone ? { borderColor: tone } : undefined} styles={{ body: { padding: 14 } }}>
       <Flex justify="space-between" gap={8} align="flex-start">
-        <div style={{ flex: 1, minWidth: 0, fontWeight: 600 }}>
-          {number != null && <Text strong>{number}. </Text>}
-          <QuestionContent value={q.text} style={{ display: number != null ? "inline" : undefined, fontWeight: 600 }} />
+        <div className="question-stem" style={{ flex: 1, minWidth: 0 }}>
+          {number != null && <Text strong className="question-stem-no">{number}.</Text>}
+          <QuestionContent value={q.text} className="question-stem-body" />
         </div>
         <Flex gap={4} wrap justify="flex-end">
           {q.answerFromImage === false && (

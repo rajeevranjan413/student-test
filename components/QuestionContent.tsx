@@ -53,9 +53,10 @@ export function QuestionContent({
     );
   }
 
-  // Plain text (legacy + AI-generated): render as children so React escapes it.
+  // Plain text (legacy + AI-generated): render as children so React escapes it;
+  // `pre-line` keeps the author's line breaks.
   return (
-    <span className={className} style={style}>
+    <span className={className} style={{ whiteSpace: "pre-line", ...style }}>
       {value}
     </span>
   );

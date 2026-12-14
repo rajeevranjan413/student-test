@@ -443,9 +443,9 @@ export default function StudentHomeworkDetail() {
               <Flex vertical gap={12}>
                 {data.questions.map((q, i) => (
                   <Card key={q.id} styles={{ body: { padding: 16 } }}>
-                    <div style={{ fontWeight: 600, fontSize: 15, lineHeight: 1.55, marginBottom: 12 }}>
-                      <Text strong>Q{i + 1}. </Text>
-                      <QuestionContent value={q.text} style={{ display: "inline", fontWeight: 600 }} />
+                    <div className="question-stem" style={{ fontSize: 15, lineHeight: 1.55, marginBottom: 12 }}>
+                      <Text strong className="question-stem-no">Q{i + 1}.</Text>
+                      <QuestionContent value={q.text} className="question-stem-body" />
                     </div>
                     <OptionList
                       name={`Question ${i + 1}`}

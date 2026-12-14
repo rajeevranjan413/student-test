@@ -715,8 +715,8 @@ export default function TakeTestPage({ params }: { params: Promise<{ id: string 
                   {marked.has(q.id) ? "Marked" : "Mark for review"}
                 </Button>
               </Flex>
-              <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.55, marginBottom: 16 }}>
-                <QuestionContent value={q.text} />
+              <div className="question-stem" style={{ fontSize: 16, lineHeight: 1.55, marginBottom: 16 }}>
+                <QuestionContent value={q.text} className="question-stem-body" />
               </div>
               <OptionList
                 name={`Question ${cur + 1}`}

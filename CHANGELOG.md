@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-14 — Question formatting shows for students
+- Bold, lists and line breaks added in the question editor now appear the same way
+  when students take a test or homework and in their answer review.
+- Line breaks typed with Enter are no longer stripped (`div` added to the safe tag list);
+  plain-text questions keep their new lines.
+- Question text is medium weight instead of all-bold, so bold words stand out; lists line
+  up beside the question number (admin previews too).
+
 ## 2026-12-13 — Better batch switcher in the student app header
 
 - Follow-up: the switcher moved **out of the top bar** into a slim "Showing: [batch ▾]"

@@ -389,9 +389,9 @@ export default function EditTestPage({
             {questions.map((q, i) => (
               <Card key={q.uid} size="small">
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                  <div style={{ flex: 1, fontWeight: 600 }}>
-                    <Text strong>{i + 1}. </Text>
-                    <QuestionContent value={q.text} style={{ display: "inline", fontWeight: 600 }} />
+                  <div className="question-stem" style={{ flex: 1, minWidth: 0 }}>
+                    <Text strong className="question-stem-no">{i + 1}.</Text>
+                    <QuestionContent value={q.text} className="question-stem-body" />
                   </div>
                   {q.difficulty && (
                     <Tag color={DIFFICULTY_COLORS[q.difficulty] ?? "default"}>

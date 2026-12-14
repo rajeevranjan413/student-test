@@ -264,6 +264,9 @@ MCQ editor as the wizard).
       auto-approved into the approved list. A test can be built entirely by hand.
 - [x] **Question & explanation each accept formatted text (bold/list) OR an image**
       via a Text ⇄ Image tab; options stay plain text; students see it rendered (D31).
+      Rendering keeps the formatting on the student test player, homework and review:
+      line breaks (`<div>`/`<p>`, plain-text newlines) are kept, stems are medium weight so
+      **bold** stands out, and lists sit beside the “Q1.” number (`.question-stem`).
 - [x] Publish only when approved meets required (or admin confirms fewer).
 - [x] **Select multiple batches** in Setup → one independent test is created per
       batch (fan-out, D33); each ties to its batch + schedule, status `published`.

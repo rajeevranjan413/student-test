@@ -153,6 +153,35 @@
 .question-content p {
   margin: 0 0 0.4em;
 }
+/* Bold must read as bold: stems are medium weight (below), so <b> stands out. */
+.question-content b,
+.question-content strong {
+  font-weight: 700;
+}
+.question-content i,
+.question-content em {
+  font-style: italic;
+}
+.question-content u {
+  text-decoration: underline;
+}
+/* Question stem row: "Q1." + the content side by side, so a formatted stem's
+   paragraphs and lists stay aligned beside the number instead of breaking it. */
+.question-stem {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-weight: 500;
+}
+.question-stem-no {
+  flex-shrink: 0;
+}
+.question-stem-body {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
 .question-content p:last-child {
   margin-bottom: 0;
 }

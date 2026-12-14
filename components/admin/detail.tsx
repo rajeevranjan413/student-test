@@ -354,9 +354,9 @@ export function QuestionView({ q, number }: { q: DetailQuestion; number: number 
   return (
     <Card styles={{ body: { padding: 16 } }}>
       <Flex gap={10} align="flex-start" style={{ marginBottom: 12 }}>
-        <div style={{ flex: 1, minWidth: 0, fontWeight: 600 }}>
-          <Text strong>Q{number}. </Text>
-          <QuestionContent value={q.text} style={{ display: "inline", fontWeight: 600 }} />
+        <div className="question-stem" style={{ flex: 1, minWidth: 0 }}>
+          <Text strong className="question-stem-no">Q{number}.</Text>
+          <QuestionContent value={q.text} className="question-stem-body" />
         </div>
         {q.difficulty && (
           <Tag color={DIFFICULTY_COLORS[q.difficulty] ?? "default"} style={{ marginInlineEnd: 0 }}>

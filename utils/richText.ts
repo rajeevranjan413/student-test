@@ -6,7 +6,9 @@
 // These are pure string functions — safe on both the server and the client.
 
 /** Tags the rich-text editor is allowed to emit; everything else is stripped. */
-const ALLOWED_TAGS = ["b", "strong", "i", "em", "u", "p", "br", "ul", "ol", "li"] as const;
+// `div` is what browsers insert for a new line in a contentEditable (Enter), so it
+// must survive or typed line breaks collapse into one run of text.
+const ALLOWED_TAGS = ["b", "strong", "i", "em", "u", "p", "div", "br", "ul", "ol", "li"] as const;
 const ALLOWED_TAG_SET: ReadonlySet<string> = new Set<string>(ALLOWED_TAGS);
 const TAG_ALTERNATION = ALLOWED_TAGS.join("|");
 

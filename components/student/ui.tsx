@@ -208,9 +208,9 @@ export function ReviewList({ items }: { items: ReviewItem[] }) {
                   ) : (
                     <MinusCircleFilled style={{ color: token.colorWarning, fontSize: 18, marginTop: 3 }} />
                   )}
-                  <div style={{ flex: 1, minWidth: 0, fontWeight: 600 }}>
-                    <Text strong>Q{n}. </Text>
-                    <QuestionContent value={r.text} style={{ display: "inline", fontWeight: 600 }} />
+                  <div className="question-stem" style={{ flex: 1, minWidth: 0 }}>
+                    <Text strong className="question-stem-no">Q{n}.</Text>
+                    <QuestionContent value={r.text} className="question-stem-body" />
                   </div>
                   {kind === "skipped" && <Tag color="warning" style={{ marginInlineEnd: 0 }}>Skipped</Tag>}
                 </Flex>
