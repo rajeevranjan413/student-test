@@ -1247,10 +1247,11 @@
 }
 
 /* ── Printable question paper (F29) ──────────────────────────────────────────
-   /admin/print/[kind]/[id]: an A4-style sheet on screen; the PDF when printed
-   ("Save as PDF"). Always light, explicit colours (it is a document, not UI). */
+   /admin/print/[kind]/[id]. On screen: one A4 sheet per page at real print size
+   (mm units, so what fits on screen fits on paper). Printed: the same pages, two
+   columns each, a repeating diagonal watermark. Always light, explicit colours. */
 .paper-screen {
-  max-width: 860px;
+  max-width: 900px;
   margin: 0 auto;
   padding: 16px 16px 96px;
 }
@@ -1261,19 +1262,74 @@
   border-radius: 16px;
   background: var(--card);
 }
-.paper-sheet {
+.paper-scroll {
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+.paper-sheets {
+  width: 210mm;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.paper-page {
+  position: relative;
+  box-sizing: border-box;
+  width: 210mm;
+  height: 297mm;
+  padding: 14mm 14mm 16mm;
+  overflow: hidden;
   background: #fff;
   color: #0f172a;
-  border-radius: 6px;
   box-shadow: 0 10px 40px -12px rgba(15, 23, 42, 0.35);
-  padding: clamp(18px, 5vw, 56px);
-  font-size: 14px;
-  line-height: 1.55;
+  font-size: 10.5pt;
+  line-height: 1.45;
+}
+.paper-page.is-flow {
+  height: auto;
+  min-height: 297mm;
+  overflow: visible;
+}
+.paper-page.is-overfull {
+  outline: 2px solid #ef4444;
+  outline-offset: 2px;
+}
+.paper-page-body {
+  position: relative;
+  z-index: 1;
+}
+/* Diagonal watermark: per sheet on screen, one fixed copy repeats when printed. */
+.paper-wm {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  overflow: hidden;
+}
+.paper-wm span {
+  transform: rotate(-35deg);
+  white-space: nowrap;
+  font-size: 26pt;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(15, 23, 42, 0.07);
+}
+.paper-page.is-flow .paper-wm {
+  height: 297mm;
+  bottom: auto;
+}
+.paper-wm-print {
+  display: none;
 }
 .paper-head {
   border-bottom: 2px solid #0f172a;
-  padding-bottom: 12px;
-  margin-bottom: 14px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
 }
 .paper-brand {
   display: flex;
@@ -1282,12 +1338,12 @@
 }
 .paper-center {
   font-weight: 800;
-  font-size: 16px;
+  font-size: 14pt;
   letter-spacing: -0.01em;
   line-height: 1.2;
 }
 .paper-motto {
-  font-size: 10px;
+  font-size: 7.5pt;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: #b45309;
@@ -1298,15 +1354,15 @@
   border: 1.5px solid #0f172a;
   border-radius: 999px;
   padding: 3px 12px;
-  font-size: 11px;
+  font-size: 8pt;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   white-space: nowrap;
 }
 .paper-title {
-  margin-top: 12px;
-  font-size: 22px;
+  margin-top: 10px;
+  font-size: 16pt;
   font-weight: 800;
   line-height: 1.25;
   text-align: center;
@@ -1315,9 +1371,9 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 6px 22px;
-  margin-top: 8px;
-  font-size: 12.5px;
+  gap: 4px 20px;
+  margin-top: 6px;
+  font-size: 9.5pt;
 }
 .paper-meta div {
   display: flex;
@@ -1333,8 +1389,8 @@
   display: grid;
   grid-template-columns: 2fr 1fr 1fr;
   gap: 18px;
-  margin: 4px 0 14px;
-  font-size: 13px;
+  margin: 4px 0 12px;
+  font-size: 10pt;
 }
 .paper-fields span {
   display: flex;
@@ -1348,47 +1404,60 @@
   height: 1.1em;
 }
 .paper-desc {
-  margin-bottom: 12px;
+  margin-bottom: 10px;
   white-space: pre-line;
 }
 .paper-instructions {
   border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  background: #f8fafc;
-  padding: 10px 14px;
-  margin-bottom: 18px;
-  font-size: 12.5px;
+  border-radius: 6px;
+  background: rgba(248, 250, 252, 0.85);
+  padding: 8px 12px;
+  margin-bottom: 14px;
+  font-size: 9.5pt;
 }
 .paper-instructions > p {
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  font-size: 11px;
-  margin-bottom: 4px;
+  font-size: 8pt;
+  margin-bottom: 2px;
 }
 .paper-instructions ol {
   list-style: decimal;
   padding-left: 1.3em;
 }
-.paper-questions.is-two-col {
+/* Two columns per page, filled column by column. */
+.paper-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.paper-col {
+  min-width: 0;
+  padding-right: 5mm;
+}
+.paper-col + .paper-col {
+  padding: 0 0 0 5mm;
+  border-left: 1px solid #cbd5e1;
+}
+.paper-flow {
   column-count: 2;
-  column-gap: 28px;
-  column-rule: 1px solid #e2e8f0;
+  column-gap: 10mm;
+  column-rule: 1px solid #cbd5e1;
 }
 .paper-q {
   break-inside: avoid;
   page-break-inside: avoid;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 .paper-q-stem {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   font-weight: 500;
 }
 .paper-q-no {
   font-weight: 800;
   flex-shrink: 0;
-  min-width: 1.6em;
+  min-width: 1.5em;
 }
 .paper-q-text {
   flex: 1;
@@ -1396,21 +1465,21 @@
   overflow-wrap: anywhere;
 }
 .paper-q-text img {
-  max-height: 320px;
+  max-height: 60mm;
   width: auto;
 }
 .paper-opts {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 4px 20px;
-  margin: 6px 0 0 calc(1.6em + 6px);
+  gap: 2px 12px;
+  margin: 4px 0 0 calc(1.5em + 5px);
 }
 .paper-opts.is-stacked {
   grid-template-columns: 1fr;
 }
 .paper-opts li {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   overflow-wrap: anywhere;
 }
 .paper-opt-key {
@@ -1420,59 +1489,46 @@
 .paper-end {
   text-align: center;
   color: #64748b;
-  font-size: 12px;
-  margin-top: 8px;
+  font-size: 9pt;
+  margin-top: 6px;
 }
 .paper-key {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  grid-template-columns: repeat(10, 1fr);
   border-top: 1px solid #cbd5e1;
   border-left: 1px solid #cbd5e1;
-  margin-bottom: 20px;
+  margin-bottom: 18px;
 }
 .paper-key-cell {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 6px 10px;
+  padding: 5px 8px;
   border-right: 1px solid #cbd5e1;
   border-bottom: 1px solid #cbd5e1;
-  font-size: 13px;
+  font-size: 10pt;
+  background: rgba(255, 255, 255, 0.7);
   break-inside: avoid;
 }
 .paper-key-cell span {
   color: #64748b;
 }
 .paper-h2 {
-  font-size: 15px;
+  font-size: 11pt;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  margin: 8px 0 12px;
+  margin: 6px 0 10px;
 }
 .paper-answer {
-  margin: 4px 0 0 calc(1.6em + 6px);
+  margin: 3px 0 0 calc(1.5em + 5px);
   font-weight: 700;
   color: #047857;
 }
 .paper-explain {
-  margin: 4px 0 0 calc(1.6em + 6px);
+  margin: 3px 0 0 calc(1.5em + 5px);
   color: #334155;
-  font-size: 13px;
-}
-.paper-new-page {
-  margin-top: 40px;
-  padding-top: 32px;
-  border-top: 2px dashed #cbd5e1;
-}
-@media (max-width: 560px) {
-  .paper-opts {
-    grid-template-columns: 1fr;
-  }
-  .paper-fields {
-    grid-template-columns: 1fr;
-    gap: 10px;
-  }
+  font-size: 9.5pt;
 }
 
 @page {
@@ -1480,7 +1536,7 @@
   margin: 14mm 14mm 16mm;
   @bottom-center {
     content: "Page " counter(page) " of " counter(pages);
-    font-size: 9pt;
+    font-size: 8pt;
     color: #64748b;
   }
 }
@@ -1492,31 +1548,45 @@
   .paper-toolbar {
     display: none !important;
   }
-  .paper-screen {
+  .paper-screen,
+  .paper-scroll {
     max-width: none;
     padding: 0;
+    margin: 0;
+    overflow: visible;
   }
-  .paper-sheet {
-    box-shadow: none;
-    border-radius: 0;
+  .paper-sheets {
+    width: auto;
+    display: block;
+  }
+  /* A fixed page fills exactly one printed page (the @page margins replace the
+     sheet padding); flowing pages (Auto, answer key) just start on a new page. */
+  .paper-page {
+    width: auto;
+    height: auto;
+    min-height: 266mm; /* too-full pages grow onto a second page, nothing is cut */
     padding: 0;
-    font-size: 11pt;
+    box-shadow: none;
+    outline: none;
+    overflow: visible;
+    break-after: page;
+    page-break-after: always;
   }
-  .paper-opts {
-    grid-template-columns: 1fr 1fr;
+  .paper-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
   }
-  .paper-opts.is-stacked {
-    grid-template-columns: 1fr;
+  .paper-page.is-flow {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
   }
-  .paper-fields {
-    grid-template-columns: 2fr 1fr 1fr;
+  .paper-page .paper-wm {
+    display: none;
   }
-  .paper-new-page {
-    break-before: page;
-    page-break-before: always;
-    margin-top: 0;
-    padding-top: 0;
-    border-top: 0;
+  .paper-wm-print {
+    display: flex;
+    position: fixed;
   }
   .route-enter {
     animation: none !important;

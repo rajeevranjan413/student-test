@@ -1745,16 +1745,23 @@ test or MCQ homework they created, laid out like a real exam paper.
 **UI:** **Download PDF** on the test detail page and on MCQ homework detail opens
 `/admin/print/test|homework/[id]`: an A4-style preview with a toolbar:
 - Version: **Question paper** · **Paper + answer key** · **Answer key only**.
-- **Two columns** (exam-paper style, saves paper), **Name & roll no. lines**,
-  **Explanations** (shown only when some question has one).
+- **Every page is two columns, filled column by column** (left column top to bottom,
+  then the right). **Questions per page**: 6 / 8 / 10 (default) / 12 / 14 / 16 / 20 —
+  half in each column — or **Auto** (columns flow and fill each page).
+- The preview draws one A4 sheet per page at real print size; a sheet whose
+  questions don't fit gets a red outline + a "choose fewer per page" warning (when
+  printed it grows onto a second page instead of cutting text).
+- **Watermark** on every page: diagonal, faint "Neeraj Competitive Classes - Run by
+  Neeraj Sir".
+- **Name & roll no. lines**, **Explanations** (shown only when some question has one).
 - **Download PDF** → the browser's print dialog; "Save as PDF" names the file
   `<title> - Question paper | Paper with answers | Answer key`.
 
 **Paper structure:** center name + motto, paper-type badge, title, meta (batch,
 date / due, time, questions, max marks, marking +m / −n); name / roll no. /
 signature lines; homework description; instructions box (count, marks, negative
-marking, time, pass marks); numbered questions with (A)–(D) options in a 2×2 grid
-(stacked for long options or two-column layout); "End of paper". Answer key starts
+marking, time, pass marks); numbered questions (numbering continues across pages)
+with (A)–(D) options in a 2×2 grid (stacked when an option is long); "End of paper". Answer key starts
 on a new page: a grid of Q no. → answer, then optional **Solutions** (question,
 answer, explanation).
 
@@ -1770,7 +1777,9 @@ answer, explanation).
 
 **Acceptance:**
 - [x] Button on test detail and MCQ homework detail.
-- [x] Three versions; two-column + name-lines + explanations toggles.
+- [x] Three versions; name-lines + explanations toggles.
+- [x] Two columns on every page, filled by column; questions-per-page setting.
+- [x] Watermark "Neeraj Competitive Classes - Run by Neeraj Sir" on every page.
 - [x] Saved PDF is clean A4 with no app chrome; formatting preserved.
 
 **Code:** `app/(protected)/admin/print/[kind]/[id]/page.tsx`, `.paper-*` in

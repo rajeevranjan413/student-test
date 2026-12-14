@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-14 — PDF paper: two columns, questions per page, watermark
+- Every page of the downloaded paper is split into two columns, filled column by column.
+- New **Questions per page** setting (6–20, half per column, or Auto); the preview shows
+  each A4 page and warns when one is too full.
+- Faint diagonal watermark "Neeraj Competitive Classes - Run by Neeraj Sir" on every page.
+
 ## 2026-12-14 — Download tests & homework as PDF
 - New **Download PDF** button on a test's page and on MCQ homework.
 - Opens a print-ready A4 paper: center header, title, batch/date/time/marks, name &
