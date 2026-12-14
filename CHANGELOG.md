@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-14 — Download tests & homework as PDF
+- New **Download PDF** button on a test's page and on MCQ homework.
+- Opens a print-ready A4 paper: center header, title, batch/date/time/marks, name &
+  roll-no lines, instructions, neatly numbered questions with (A)–(D) options.
+- Choose question paper, paper + answer key, or answer key only; optional two-column
+  layout and solutions with explanations. Bold, lists and images print as written.
+
 ## 2026-12-14 — Install the app from the website
 - New "Student app" section on the home page with the main install button, perks and a
   phone preview; an install button in the header and a full-width row in the phone menu.

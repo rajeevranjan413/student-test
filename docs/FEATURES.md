@@ -45,6 +45,7 @@ Feature index:
 | F26 | Leaderboard (Ranks) refresh, consistent with the student panel | ✅ |
 | F27 | Consistent admin detail pages (homework · test · batch) | ✅ |
 | F28 | Status breakdown wherever test / homework counts appear | ✅ |
+| F29 | Download a test / MCQ homework as a formatted PDF (paper + answer key) | ✅ |
 
 ---
 
@@ -1733,3 +1734,44 @@ Closed**; homework: **Published · Draft**. Used on:
 
 Seed data + full verification pass.
 (F2/F3/F4/F5/F6/F7/F8/F9/F10/F12/F13/F14/F16–F28 done; F15 in progress.)
+
+---
+
+## F29 — Download a test / MCQ homework as a formatted PDF  ✅
+
+**Goal:** teachers can hand out a printed paper (or share a PDF on WhatsApp) for any
+test or MCQ homework they created, laid out like a real exam paper.
+
+**UI:** **Download PDF** on the test detail page and on MCQ homework detail opens
+`/admin/print/test|homework/[id]`: an A4-style preview with a toolbar:
+- Version: **Question paper** · **Paper + answer key** · **Answer key only**.
+- **Two columns** (exam-paper style, saves paper), **Name & roll no. lines**,
+  **Explanations** (shown only when some question has one).
+- **Download PDF** → the browser's print dialog; "Save as PDF" names the file
+  `<title> - Question paper | Paper with answers | Answer key`.
+
+**Paper structure:** center name + motto, paper-type badge, title, meta (batch,
+date / due, time, questions, max marks, marking +m / −n); name / roll no. /
+signature lines; homework description; instructions box (count, marks, negative
+marking, time, pass marks); numbered questions with (A)–(D) options in a 2×2 grid
+(stacked for long options or two-column layout); "End of paper". Answer key starts
+on a new page: a grid of Q no. → answer, then optional **Solutions** (question,
+answer, explanation).
+
+**Rules:**
+- Teacher-only: data comes from the existing teacher APIs (`GET /api/tests/[id]`,
+  `GET /api/homework/[id]`), which already enforce ownership; no new API.
+- Question/explanation formatting (bold, lists, line breaks, images) renders via
+  `QuestionContent`, same as on screen.
+- Print CSS: A4, 14 mm margins, "Page x of y" footer (where the browser supports
+  `@page` margin boxes), app bar / bottom nav / toolbar hidden, a question never
+  splits across pages.
+- PDF / image homework has no questions → no button.
+
+**Acceptance:**
+- [x] Button on test detail and MCQ homework detail.
+- [x] Three versions; two-column + name-lines + explanations toggles.
+- [x] Saved PDF is clean A4 with no app chrome; formatting preserved.
+
+**Code:** `app/(protected)/admin/print/[kind]/[id]/page.tsx`, `.paper-*` in
+`app/globals.css`, `print:hidden` on the app bar + bottom nav (`AppShell.tsx`).

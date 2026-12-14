@@ -89,7 +89,7 @@ export function AppBar() {
 
   return (
     <header
-      className={`sticky top-0 z-50 border-b border-border bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/70`}
+      className={`sticky top-0 z-50 border-b print:hidden border-border bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/70`}
       style={{ paddingTop: "env(safe-area-inset-top)" }}
     >
       <div className={`mx-auto flex ${BAR} max-w-5xl items-center gap-1 px-2 sm:px-4`}>
@@ -235,7 +235,7 @@ export function BottomNav() {
   return (
     <>
       <nav
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/90 backdrop-blur md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/90 backdrop-blur md:hidden print:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
         <ul className="mx-auto flex max-w-lg items-stretch justify-around px-1">

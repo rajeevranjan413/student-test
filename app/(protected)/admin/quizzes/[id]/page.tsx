@@ -10,6 +10,7 @@ import {
   ClockCircleOutlined,
   DeleteOutlined,
   EditOutlined,
+  FilePdfOutlined,
   FileTextOutlined,
   LockOutlined,
   SearchOutlined,
@@ -237,6 +238,9 @@ export default function TestResultsPage({ params }: { params: Promise<{ id: stri
         }
         actions={
           <>
+            <Button icon={<FilePdfOutlined />} onClick={() => router.push(`/admin/print/test/${id}`)}>
+              Download PDF
+            </Button>
             <Button icon={<EditOutlined />} onClick={() => router.push(`/admin/quizzes/${id}/edit`)}>
               Edit
             </Button>

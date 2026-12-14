@@ -176,9 +176,16 @@ export default function HomeworkDetailPage({ params }: { params: Promise<{ id: s
           </>
         }
         actions={
-          <Button danger icon={<DeleteOutlined />} onClick={confirmDelete}>
-            Delete
-          </Button>
+          <>
+            {mcq && hw.questions.length > 0 && (
+              <Button icon={<FilePdfOutlined />} onClick={() => router.push(`/admin/print/homework/${id}`)}>
+                Download PDF
+              </Button>
+            )}
+            <Button danger icon={<DeleteOutlined />} onClick={confirmDelete}>
+              Delete
+            </Button>
+          </>
         }
       />
 
