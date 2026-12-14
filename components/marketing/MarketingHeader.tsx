@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, GraduationCap, Menu, Phone, Presentation, Sparkles, X } from "lucide-react";
+import { ArrowRight, Download, GraduationCap, Menu, Phone, Presentation, Sparkles, X } from "lucide-react";
 import { NCMark } from "@/components/layout/NCLogo";
+import { InstallTrigger } from "@/components/pwa/InstallApp";
 
 const LINKS = [
   { href: "#programs", label: "Courses" },
@@ -15,8 +16,9 @@ const LINKS = [
 /**
  * Header for the public marketing page (always light): a thin announcement strip,
  * then a sticky bar that gains a shadow once the page scrolls. Desktop shows the
- * section links + Call / Teacher login / Student login / Enroll; phones get a call button and a
- * slide-down menu.
+ * section links + Call / Install app / Teacher login / Student login / Enroll; phones get install +
+ * call buttons and a slide-down menu (with a full-width Install row). Install controls
+ * hide once the app is installed (F11).
  */
 export function MarketingHeader({ phone, tel }: { phone: string; tel: string }) {
   const [scrolled, setScrolled] = useState(false);
@@ -94,6 +96,20 @@ export function MarketingHeader({ phone, tel }: { phone: string; tel: string }) 
             >
               <Phone className="h-4 w-4 text-blue-600" /> {phone}
             </a>
+            <InstallTrigger
+              render={({ onClick }) => (
+                <button
+                  type="button"
+                  onClick={onClick}
+                  aria-label="Install the app"
+                  title="Install the app"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-blue-50 text-blue-700 transition hover:bg-blue-100 xl:w-auto xl:gap-1.5 xl:px-3.5 xl:text-sm xl:font-semibold"
+                >
+                  <Download className="h-[18px] w-[18px]" />
+                  <span className="hidden xl:inline">Get app</span>
+                </button>
+              )}
+            />
             <Link
               href="/login/teacher"
               className="hidden rounded-full px-3 py-2 text-sm font-semibold text-slate-600 transition hover:text-indigo-700 lg:inline-flex"
@@ -180,6 +196,25 @@ export function MarketingHeader({ phone, tel }: { phone: string; tel: string }) 
             >
               <Phone className="h-4 w-4" /> Call {phone}
             </a>
+            <InstallTrigger
+              onDone={close}
+              render={({ onClick }) => (
+                <button
+                  type="button"
+                  onClick={onClick}
+                  className="mt-3 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-3 text-left text-white shadow-md shadow-blue-600/20"
+                >
+                  <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
+                    <Download className="h-5 w-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-bold">Install the app</span>
+                    <span className="block text-xs text-blue-100">Tests, homework &amp; alerts in one tap</span>
+                  </span>
+                  <ArrowRight className="h-4 w-4 shrink-0" />
+                </button>
+              )}
+            />
           </nav>
         </div>
       </header>

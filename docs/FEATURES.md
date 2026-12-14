@@ -552,11 +552,18 @@ without shipping a native binary. The app is a **Progressive Web App**: Chrome o
 Android offers **Install app / Add to Home Screen**, and it then launches
 full-screen (standalone) from the home screen like a native app.
 
-**UI:** A **Get / Install Android app** button on the home page (`/`, the role
-picker). When the browser reports the app is installable it triggers the native
-install prompt directly; otherwise it expands short step-by-step instructions
-(with a separate iOS Safari "Add to Home Screen" hint). Once installed (running in
-standalone display mode) the button becomes an "App installed" confirmation.
+**UI:** Install controls on the public marketing page (`/`), all driven by
+`useInstallApp()` and hidden once the app is installed (standalone display mode):
+- **"Student app" section** (`#app`, before the closing CTA): three perks (alerts, one-tap
+  launch, light & free), the main **Install the app** button (iOS: "Add to Home
+  Screen") and a decorative phone mock-up on wide screens. Footer links to it.
+- **Header:** a round install button beside the call button on phones, "Get app" pill
+  on wide screens.
+- **Phone menu:** a full-width "Install the app" row under Call.
+When the browser offers a native install prompt the button fires it directly;
+otherwise (always on iOS, or after a dismissal) a bottom-sheet / dialog shows the
+steps for iPhone (Safari → Share → Add to Home Screen), Android (Chrome ⋮ → Install
+app) or desktop (address-bar install icon).
 
 **Rules:**
 - Manifest served from `app/manifest.ts` (`/manifest.webmanifest`): name, icons

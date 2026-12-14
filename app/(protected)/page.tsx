@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { NCMark } from "@/components/layout/NCLogo";
 import { MarketingHeader } from "@/components/marketing/MarketingHeader";
+import { InstallAppSection } from "@/components/marketing/InstallAppSection";
 import { getSiteGallery, getSiteHero } from "@/utils/settings";
 import {
   DEFAULT_GALLERY,
@@ -300,6 +301,9 @@ export default async function HomePage() {
         </div>
       </section>
 
+      {/* ── Get the app (F11) ── */}
+      <InstallAppSection />
+
       {/* ── Closing CTA ────────────────────────────────────────────────────── */}
       <section className="px-4 pb-20 sm:px-6">
         <div className="relative mx-auto max-w-6xl overflow-hidden rounded-[2rem]">
@@ -355,6 +359,7 @@ export default async function HomePage() {
               <li><Link href="/signup" className="hover:text-blue-700">Enroll / Register</Link></li>
               <li><Link href="/login/student" className="hover:text-blue-700">Student login</Link></li>
               <li><Link href="/leaderboard" className="hover:text-blue-700">Leaderboard</Link></li>
+              <li><a href="#app" className="hover:text-blue-700">Get the app</a></li>
             </ul>
           </div>
         </div>

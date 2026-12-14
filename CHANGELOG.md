@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-14 — Install the app from the website
+- New "Student app" section on the home page with the main install button, perks and a
+  phone preview; an install button in the header and a full-width row in the phone menu.
+- Tapping install opens the browser's own install prompt when it has one; otherwise a
+  short step-by-step sheet for iPhone, Android or computer.
+- All install controls disappear once the app is installed.
+
 ## 2026-12-14 — Question formatting shows for students
 - Bold, lists and line breaks added in the question editor now appear the same way
   when students take a test or homework and in their answer review.

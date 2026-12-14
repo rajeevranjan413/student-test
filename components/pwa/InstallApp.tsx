@@ -1,13 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { Download, Check, Share } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Download, MoreVertical, Share, Smartphone, X } from "lucide-react";
 
 /**
  * PWA install support. `PwaRegister` (mount once, app-wide) registers the
- * service worker and captures the browser's install prompt. `InstallAppButton`
- * renders the "Install Android app" control on the home page and drives the
- * native install flow. See docs/FEATURES.md → F11.
+ * service worker and captures the browser's install prompt. `useInstallApp` /
+ * `InstallTrigger` drive the install controls on the marketing page (header,
+ * phone menu, "Get the app" section). See docs/FEATURES.md → F11.
  */
 
 // The browser fires `beforeinstallprompt` early (often before the button
@@ -111,23 +112,32 @@ export function PwaRegister() {
   return null;
 }
 
-export function InstallAppButton() {
+export type InstallPlatform = "ios" | "android" | "desktop";
+
+/**
+ * Install state shared by every install control (F11). `installed` is true when
+ * running as the app; `canInstall` when the browser handed us a native prompt.
+ * `install()` fires that prompt, or returns "manual" so the caller shows the
+ * per-platform steps (`InstallHelpDialog`). SSR + first render are neutral
+ * (`ready` false) so nothing flashes before the browser is read.
+ */
+export function useInstallApp() {
+  const [ready, setReady] = React.useState(false);
   const [canInstall, setCanInstall] = React.useState(false);
   const [installed, setInstalled] = React.useState(false);
-  const [isIOS, setIsIOS] = React.useState(false);
-  const [showHelp, setShowHelp] = React.useState(false);
+  const [platform, setPlatform] = React.useState<InstallPlatform>("android");
 
   React.useEffect(() => {
-    // One-time sync from browser-only APIs. Must happen after mount (not in a
-    // lazy initializer) so SSR/first render stays the neutral default and there
-    // is no hydration mismatch.
+    // One-time sync from browser-only APIs after mount (no hydration mismatch).
     /* eslint-disable react-hooks/set-state-in-effect -- intentional mount-time read of window/navigator */
+    const ua = navigator.userAgent;
+    const ios =
+      /iphone|ipad|ipod/i.test(ua) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1); // iPadOS
+    setPlatform(ios ? "ios" : /android|mobile/i.test(ua) ? "android" : "desktop");
     setInstalled(isStandalone());
-    setIsIOS(
-      /iphone|ipad|ipod/i.test(navigator.userAgent) &&
-        !(window.navigator as unknown as { standalone?: boolean }).standalone
-    );
     if (window.__nccDeferredPrompt) setCanInstall(true);
+    setReady(true);
     /* eslint-enable react-hooks/set-state-in-effect */
 
     const onInstallable = () => setCanInstall(true);
@@ -143,62 +153,147 @@ export function InstallAppButton() {
     };
   }, []);
 
-  const handleClick = async () => {
+  const install = React.useCallback(async (): Promise<"accepted" | "dismissed" | "manual"> => {
     const deferred = window.__nccDeferredPrompt;
-    if (deferred) {
-      await deferred.prompt();
-      const choice = await deferred.userChoice;
-      window.__nccDeferredPrompt = null;
-      setCanInstall(false);
-      if (choice.outcome === "accepted") setInstalled(true);
-      return;
-    }
-    // No native prompt available (iOS, or already dismissed) — show steps.
-    setShowHelp((v) => !v);
-  };
+    if (!deferred) return "manual";
+    await deferred.prompt();
+    const choice = await deferred.userChoice;
+    window.__nccDeferredPrompt = null;
+    setCanInstall(false);
+    if (choice.outcome === "accepted") setInstalled(true);
+    return choice.outcome;
+  }, []);
 
-  if (installed) {
-    return (
-      <p className="mt-8 inline-flex items-center gap-2 text-sm font-medium text-green-600 dark:text-green-500">
-        <Check className="h-4 w-4" /> App installed — you&apos;re running it as an app
-      </p>
-    );
-  }
+  return { ready, canInstall, installed, platform, install };
+}
 
-  return (
-    <div className="mt-8 flex flex-col items-center">
-      <button
-        type="button"
-        onClick={handleClick}
-        className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary/90"
+const HELP_STEPS: Record<InstallPlatform, { title: string; steps: React.ReactNode[] }> = {
+  ios: {
+    title: "Add to your iPhone / iPad",
+    steps: [
+      <>Open this page in <strong>Safari</strong>.</>,
+      <>Tap the <Share className="inline h-4 w-4 align-[-2px]" /> <strong>Share</strong> button.</>,
+      <>Choose <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</>,
+    ],
+  },
+  android: {
+    title: "Install on your Android phone",
+    steps: [
+      <>Open this page in <strong>Chrome</strong>.</>,
+      <>Tap the <MoreVertical className="inline h-4 w-4 align-[-2px]" /> menu at the top right.</>,
+      <>Tap <strong>Install app</strong> (or <strong>Add to Home screen</strong>).</>,
+    ],
+  },
+  desktop: {
+    title: "Install on this computer",
+    steps: [
+      <>Use <strong>Chrome</strong> or <strong>Edge</strong>.</>,
+      <>Click the <Download className="inline h-4 w-4 align-[-2px]" /> install icon at the right end of the address bar.</>,
+      <>Or open the browser menu → <strong>Install Neeraj Competitive Classes</strong>.</>,
+    ],
+  },
+};
+
+/**
+ * Step-by-step install help for when the browser gives no native prompt (always
+ * on iOS). Rendered at <body> via a portal so a blurred sticky header can't trap
+ * it. Light-only colours, matching the marketing page. Esc / backdrop closes.
+ */
+export function InstallHelpDialog({
+  open,
+  onClose,
+  platform,
+}: {
+  open: boolean;
+  onClose: () => void;
+  platform: InstallPlatform;
+}) {
+  React.useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+  const { title, steps } = HELP_STEPS[platform];
+  return createPortal(
+    <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center" style={{ colorScheme: "light" }}>
+      <div className="absolute inset-0 bg-slate-900/50" onClick={onClose} aria-hidden />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="install-help-title"
+        className="relative w-full max-w-md rounded-t-3xl bg-white p-6 text-slate-700 shadow-2xl sm:rounded-3xl"
+        style={{ paddingBottom: "max(1.5rem, env(safe-area-inset-bottom))" }}
       >
-        <Download className="h-4 w-4" />
-        {canInstall ? "Install Android app" : "Get the Android app"}
-      </button>
-
-      {(showHelp || (!canInstall && isIOS)) && (
-        <div className="mt-4 max-w-sm rounded-xl border border-gray-200 bg-background p-4 text-left text-sm text-gray-600 dark:border-gray-800 dark:text-gray-400">
-          {isIOS ? (
-            <p className="inline-flex items-start gap-2">
-              <Share className="mt-0.5 h-4 w-4 shrink-0" />
-              On iPhone/iPad: tap the <strong>Share</strong> button in Safari, then{" "}
-              <strong>Add to Home Screen</strong>.
-            </p>
-          ) : (
-            <>
-              <p className="font-medium text-foreground">Install on Android</p>
-              <ol className="mt-2 list-decimal space-y-1 pl-4">
-                <li>Open this page in <strong>Chrome</strong>.</li>
-                <li>
-                  Tap the <strong>⋮</strong> menu, then{" "}
-                  <strong>Install app</strong> (or <strong>Add to Home screen</strong>).
-                </li>
-                <li>Launch it from your home screen — it opens full-screen like a native app.</li>
-              </ol>
-            </>
-          )}
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          className="absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
+        >
+          <X className="h-5 w-5" />
+        </button>
+        <div className="flex items-center gap-3">
+          <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-600 text-white">
+            <Smartphone className="h-5 w-5" />
+          </span>
+          <h2 id="install-help-title" className="text-lg font-extrabold text-slate-900">
+            {title}
+          </h2>
         </div>
-      )}
-    </div>
+        <ol className="mt-5 space-y-3">
+          {steps.map((s, i) => (
+            <li key={i} className="flex items-start gap-3 text-sm leading-6">
+              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-blue-700">
+                {i + 1}
+              </span>
+              <span>{s}</span>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-5 rounded-xl bg-slate-50 px-4 py-3 text-xs text-slate-500">
+          No Play Store needed — it opens full-screen from your home screen, like any other app.
+        </p>
+        <button
+          type="button"
+          onClick={onClose}
+          className="mt-5 w-full rounded-full bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700"
+        >
+          Got it
+        </button>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+/**
+ * Install control with its help dialog: `render` draws the trigger so each spot
+ * (header, menu, section) keeps its own look. Renders nothing until the browser
+ * is read, and nothing once the app is installed.
+ */
+export function InstallTrigger({
+  render,
+  onDone,
+}: {
+  render: (p: { onClick: () => void; canInstall: boolean; platform: InstallPlatform }) => React.ReactNode;
+  onDone?: () => void;
+}) {
+  const { ready, installed, canInstall, platform, install } = useInstallApp();
+  const [help, setHelp] = React.useState(false);
+  const closeHelp = React.useCallback(() => setHelp(false), []);
+  if (!ready || installed) return null;
+  const onClick = async () => {
+    const r = await install();
+    if (r === "manual") setHelp(true);
+    else onDone?.();
+  };
+  return (
+    <>
+      {render({ onClick, canInstall, platform })}
+      <InstallHelpDialog open={help} onClose={closeHelp} platform={platform} />
+    </>
   );
 }
